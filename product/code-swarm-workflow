@@ -9,7 +9,7 @@ import subprocess
 
 TOOLS = {
     'chatgpt': ('ChatGPT', ['systemctl', '--user', 'start', 'codex-desktop.service'], None),
-    't3': ('T3 Code', ['systemctl', '--user', 'start', 'code-swarm-t3.service'], None),
+    't3': ('T3 Code', ['/usr/local/bin/code-swarm-t3-open'], None),
     'codex': ('Codex CLI', ['xterm', '-hold', '-e', 'codex'], ['codex', 'login']),
     'claude': ('Claude Code', ['xterm', '-hold', '-e', 'claude'], ['claude', 'auth', 'login']),
     'opencode': ('OpenCode', ['xterm', '-hold', '-e', 'opencode'], ['opencode', 'auth', 'login']),
@@ -23,7 +23,7 @@ def preference_path():
 
 
 def get_default():
-    fallback = 'chatgpt'
+    fallback = 't3'
     try:
         name = json.loads(Path('/etc/code-swarm/workflow.json').read_text())['startup']
         if name in TOOLS:
@@ -77,9 +77,9 @@ def gui():
     frame.pack(fill='both', expand=True)
     ttk.Label(frame, text='Choose your workflow', font=('DejaVu Sans', 18, 'bold')).pack(anchor='w')
     ttk.Label(frame, text='Open your tools and sign in with your own account.\n'
-              'T3 Code: open Settings → Providers to enable your preferred agents.\n'
+              'T3 Code opens in Firefox on this computer. Pair another device from a terminal when you want remote control.\n'
               'Provider CLIs also work directly from any project terminal.', padding=(0, 12)).pack(anchor='w')
-    availability = {'chatgpt': 'chatgpt', 't3': 't3code', 'codex': 'codex', 'claude': 'claude',
+    availability = {'chatgpt': 'chatgpt', 't3': 't3', 'codex': 'codex', 'claude': 'claude',
                     'opencode': 'opencode', 'terminal': 'xterm'}
     def run(name, login=False):
         try:

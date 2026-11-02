@@ -1,0 +1,32 @@
+#!/usr/bin/python3
+"""Owner pairing for the loopback T3 server. Desktop sharing keeps Tailscale port 443."""
+import os
+import shutil
+import subprocess
+import sys
+
+PORT = '8443'
+
+
+def pair_command():
+    if os.geteuid() == 0:
+        raise SystemExit('Run this as the desktop owner, not root.')
+    if not shutil.which('t3'):
+        raise SystemExit('T3 Code is not installed.')
+    if not shutil.which('tailscale'):
+        raise SystemExit('Enroll Tailscale from Home before pairing another device.')
+    return ['t3', 'pair', '--tailscale', '--tailscale-serve-port', PORT]
+
+
+def main():
+    print('Starting the loopback T3 server.', flush=True)
+    subprocess.run(['systemctl', '--user', 'start', 'code-swarm-t3.service'], check=False)
+    print('Publishing it on Tailscale HTTPS port %s. The desktop share keeps port 443.' % PORT, flush=True)
+    print('Treat the link below as a password.', flush=True)
+    print('Remove this route later with: tailscale serve --https=%s off' % PORT, flush=True)
+    argv = pair_command()
+    os.execvp(argv[0], argv)
+
+
+if __name__ == '__main__':
+    main()

@@ -15,7 +15,7 @@ Review all component licenses, notices and vendor terms before publishing one.
 | --- | --- | --- |
 | Debian and packages | [Debian licensing](https://www.debian.org/legal/licenses/) | Signed Debian repositories; individual package licenses apply |
 | ChatGPT desktop | [OpenAI terms](https://openai.com/policies/terms-of-use/) | Proprietary, pinned official Debian download in `scripts/fetch-vendor.sh` |
-| T3 Code | [Upstream license](https://github.com/pingdotgg/t3code/blob/main/LICENSE) | Pinned upstream Debian release |
+| T3 Code | [Upstream license](https://github.com/pingdotgg/t3code/blob/v0.1.4/LICENSE) | Pinned upstream Linux x64 server archive |
 | Codex CLI | [Upstream license](https://github.com/openai/codex/blob/main/LICENSE) | Pinned upstream native package, including companion runtimes/notices |
 | Claude Code | [Upstream notices and terms](https://github.com/anthropics/claude-code) | Proprietary native platform artifact from the official npm namespace |
 | OpenCode | [Upstream license](https://github.com/anomalyco/opencode/blob/dev/LICENSE) | Pinned upstream native baseline x64 release |

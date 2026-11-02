@@ -2,9 +2,10 @@
 """Visible local recovery UI; never claims enrollment, approval or job idleness."""
 import tkinter as tk
 from tkinter import ttk
-import subprocess,os,pathlib,threading,shutil
-root=tk.Tk();root.title('Code Swarm OS — Home and recovery');root.geometry('760x680+30+30')
+import subprocess,os,pathlib,threading,shutil,runpy
+root=tk.Tk();root.title('Code Swarm OS — Home and recovery');root.geometry('760x820+30+30')
 root.configure(bg='#14252b');root.option_add('*Font',('DejaVu Sans',11))
+has_t3=bool(shutil.which('t3'))
 has_chatgpt=bool(shutil.which('chatgpt'))
 frame=ttk.Frame(root,padding=24);frame.pack(fill='both',expand=True)
 brandrow=ttk.Frame(frame);brandrow.pack(anchor='w')
@@ -16,22 +17,28 @@ except tk.TclError: pass
 ttk.Label(brandrow,text='Code Swarm',font=('DejaVu Sans',24,'bold')).pack(side='left')
 ttk.Label(brandrow,text=' OS',foreground='#9b6500',font=('DejaVu Sans',14,'bold')).pack(side='left')
 ttk.Label(frame,text='Your coding workspace • Powered by Debian 13',padding=(0,8)).pack(anchor='w')
-ttk.Button(frame,text='Workflows — T3 Code, Codex, Claude, OpenCode',command=lambda:launch(['/usr/local/bin/code-swarm-workflow'])).pack(anchor='w',pady=4)
-status=tk.StringVar(value='Opening your startup workflow.'+(' ChatGPT may ask you to unlock the keyring.' if has_chatgpt else ''))
+ttk.Button(frame,text='Workflows — T3 Code and other tools',command=lambda:launch(['/usr/local/bin/code-swarm-workflow'])).pack(anchor='w',pady=4)
+identity=runpy.run_path('/usr/local/libexec/code-swarm-name-helper')
+computer_name=tk.StringVar(value=identity['read_name']() or 'Name this computer')
+ttk.Button(frame,textvariable=computer_name,command=lambda:launch(['/usr/local/bin/code-swarm-name'])).pack(anchor='w',pady=4)
+status=tk.StringVar(value='Opening your startup workflow.'+(' T3 Code stays on this computer until you pair another device.' if has_t3 else ''))
 ttk.Label(frame,textvariable=status,wraplength=680,padding=(0,16)).pack(anchor='w')
 def launch(args): subprocess.Popen(args,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-def start():
+def start_t3():launch(['/usr/local/bin/code-swarm-t3-open'])
+def pair_t3():launch(['xterm','-hold','-T','Code Swarm OS — pair T3','-e','/usr/local/bin/code-swarm-t3-pair'])
+def start_chatgpt():
  subprocess.run(['systemctl','--user','reset-failed','codex-desktop'],capture_output=True)
  launch(['systemctl','--user','start','codex-desktop'])
 row=ttk.Frame(frame);row.pack(fill='x',pady=5)
-for text,fn in [('Start ChatGPT',start),('Open browser',lambda:launch(['firefox-esr'])),('Recovery terminal',lambda:launch(['xterm']))]:
- if text=='Start ChatGPT' and not has_chatgpt:continue
- ttk.Button(row,text=text,command=fn).pack(side='left',padx=(0,8))
-def details():launch(['xterm','-T','Code Swarm OS — diagnostics','-e','sh','-c','journalctl --user -u codex-desktop -n 60 --no-pager; printf "\\nPress Enter to close."; read answer'])
+for text,fn,shown in [('Open T3',start_t3,has_t3),('Pair T3',pair_t3,has_t3),('Open browser',lambda:launch(['firefox-esr']),True),('Recovery terminal',lambda:launch(['xterm']),True)]:
+ if shown:ttk.Button(row,text=text,command=fn).pack(side='left',padx=(0,8))
+def details():
+ units='-u code-swarm-t3' if has_t3 else '-u codex-desktop'
+ if has_t3 and has_chatgpt:units='-u code-swarm-t3 -u codex-desktop'
+ launch(['xterm','-T','Code Swarm OS — diagnostics','-e','sh','-c','journalctl --user '+units+' -n 60 --no-pager; printf "\\nPress Enter to close."; read answer'])
 row=ttk.Frame(frame);row.pack(fill='x',pady=10)
-for text,fn in [('Show startup log',details),('Stop ChatGPT',lambda:launch(['systemctl','--user','stop','codex-desktop'])),('Log out',lambda:launch(['openbox','--exit']))]:
- if text!='Log out' and not has_chatgpt:continue
- ttk.Button(row,text=text,command=fn).pack(side='left',padx=(0,8))
+for text,fn,shown in [('Show startup log',details,has_t3 or has_chatgpt),('Stop T3',lambda:launch(['systemctl','--user','stop','code-swarm-t3']),has_t3),('Start ChatGPT',start_chatgpt,has_chatgpt),('Stop ChatGPT',lambda:launch(['systemctl','--user','stop','codex-desktop']),has_chatgpt),('Log out',lambda:launch(['openbox','--exit']),True)]:
+ if shown:ttk.Button(row,text=text,command=fn).pack(side='left',padx=(0,8))
 ttk.Separator(frame).pack(fill='x',pady=12)
 ttk.Label(frame,text='Updates and remote access',font=('DejaVu Sans',14,'bold')).pack(anchor='w')
 access=tk.StringVar(value='Checking local configuration…')
@@ -48,29 +55,37 @@ def remote_guide():
  try:text.insert('1.0',pathlib.Path('/usr/share/code-swarm/REMOTE-ACCESS.md').read_text())
  except OSError:text.insert('1.0','Setup guide unavailable. Remote services remain disabled.')
  text.configure(state='disabled');text.focus_set();window.bind('<Escape>',lambda e:window.destroy())
-ttk.Button(frame,text='Remote access setup guide',command=remote_guide).pack(anchor='w',pady=4)
+ttk.Button(frame,text='Private desktop setup',command=lambda:launch(['/usr/local/bin/code-swarm-desktop-setup'])).pack(anchor='w',pady=4)
+ttk.Button(frame,text='Check and install updates',command=lambda:launch(['/usr/local/bin/code-swarm-updates'])).pack(anchor='w',pady=4)
 ttk.Button(frame,text='Software inventory and update coverage',command=lambda:launch(['xterm','-T','Code Swarm OS — update coverage','-e','sh','-c','code-swarm-inventory; printf "\\nPress Enter to close."; read answer'])).pack(anchor='w')
-ttk.Label(frame,text='Use Workflows to open tools, sign in, and choose what opens at login.'+('\nFor ChatGPT startup issues, check the keyring prompt or view its startup log.' if has_chatgpt else ''),wraplength=680,padding=(0,16)).pack(anchor='w')
+ttk.Label(frame,text='Use Workflows to open tools, sign in, and choose what opens at login.'+('\nPair T3 after Tailscale enrollment. That uses port 8443 and leaves the desktop share on port 443.' if has_t3 else '')+('\nFor ChatGPT startup issues, check the keyring prompt or view its startup log.' if has_chatgpt else ''),wraplength=680,padding=(0,16)).pack(anchor='w')
+def service_line(unit,running_comm,stopped_text,running_text):
+ try:raw=subprocess.check_output(['systemctl','--user','show',unit,'-p','ActiveState','-p','NRestarts','-p','MainPID'],text=True,timeout=2)
+ except (OSError,subprocess.SubprocessError):return None
+ vals=dict(line.split('=',1) for line in raw.splitlines() if '=' in line)
+ phase=stopped_text
+ try:
+  if pathlib.Path('/proc',vals.get('MainPID','0'),'comm').read_text().strip()==running_comm:phase=running_text
+ except OSError:pass
+ return phase+'\nService: '+vals.get('ActiveState','unknown')+' · crash restarts: '+vals.get('NRestarts','?')
 def refresh():
+ computer_name.set('Computer name: '+(identity['read_name']() or 'Choose a name'))
  try:
   disk=shutil.disk_usage(pathlib.Path.home())
   try:
-   remote='Remote access approved locally; see Workers for verified status.' if pathlib.Path('/etc/codex-remote/enabled').exists() else 'Remote access is off. Open the setup guide to configure it.'
+   remote='Remote access approved locally; see Workers for verified status.' if pathlib.Path('/etc/codex-remote/enabled').exists() else 'Remote access is off. Open Private desktop setup to approve automatic sharing.'
   except PermissionError:remote='Remote status is protected. Open the setup guide; Workers verifies configured access.'
-  access.set('Updates: installation disabled; assistant enrollment requires separate setup.\n'+remote+'\nDisk free: %.1f GiB%s. App recovery detects crashes, not hangs or idle jobs.'%(disk.free/2**30,' — LOW SPACE' if disk.free<5*2**30 else ''))
-  if not has_chatgpt:
-   status.set('Choose Workflows to open your tools or change what opens at login.')
-   root.after(5000,refresh);return
-  s=subprocess.check_output(['systemctl','--user','show','codex-desktop','-p','ActiveState','-p','SubState','-p','NRestarts','-p','MainPID'],text=True,timeout=2)
-  vals=dict(l.split('=',1) for l in s.splitlines() if '=' in l)
-  phase='ChatGPT is stopped. Choose Start ChatGPT to launch it.'
-  phasefile=pathlib.Path.home()/'.local/state/code-swarm/launch-status'
-  if phasefile.exists():phase=phasefile.read_text().strip()
-  pid=vals.get('MainPID','0')
-  try:
-   if pathlib.Path('/proc/'+pid+'/comm').read_text().strip()=='ChatGPT':phase='ChatGPT is running.'
-  except OSError:pass
-  status.set(phase+'\nService: '+vals.get('ActiveState','unknown')+' · crash restarts: '+vals.get('NRestarts','?'))
+  access.set('Updates: owner-approved maintenance; assistant enrollment requires separate setup.\n'+remote+'\nDisk free: %.1f GiB%s. App recovery detects crashes, not hangs or idle jobs.'%(disk.free/2**30,' — LOW SPACE' if disk.free<5*2**30 else ''))
+  lines=[]
+  if has_t3:
+   phase=service_line('code-swarm-t3','t3','T3 Code is stopped. Choose Open T3 to start it.','T3 Code is running on this computer.')
+   if phase:lines.append(phase)
+  if has_chatgpt:
+   phase=service_line('codex-desktop','ChatGPT','ChatGPT is stopped.','ChatGPT is running.')
+   phasefile=pathlib.Path.home()/'.local/state/code-swarm/launch-status'
+   if phasefile.exists():phase=phasefile.read_text().strip()
+   if phase:lines.append(phase)
+  status.set('\n'.join(lines) if lines else 'Choose Workflows to open your tools or change what opens at login.')
  except Exception:status.set('Session service unavailable. Open Recovery terminal or the startup log.')
  root.after(5000,refresh)
 def mapped(event):
@@ -81,5 +96,6 @@ def mapped(event):
     fd=os.open(ready,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600);os.write(fd,b'Home mapped\n');os.close(fd)
    except FileExistsError:pass
 root.bind('<Map>',mapped)
+if not identity['read_name']():root.after(2500,lambda:launch(['/usr/local/bin/code-swarm-name']))
 root.after(1500,refresh)
 root.mainloop()

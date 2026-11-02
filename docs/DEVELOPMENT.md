@@ -85,3 +85,12 @@ Its `bundle` action exports allowlisted source with the validated selection and
 hash manifest. No app, GUI or platform-specific Python dependency is required.
 The image build filters vendor downloads, package staging, CLI smoke checks and
 startup defaults from that selection. Recipes cannot contain shell commands or URLs.
+
+## Management package checks
+
+Run `node tests/test_desktop.mjs` in addition to the fleet JavaScript suites.
+`tests/test_management.py` covers remote route ownership, disconnect behavior,
+package staging, and maintenance boundaries. `scripts/configure-management.py`
+runs last and shares its payload generator with `packaging/build-deb.py`.
+The package is built on Debian without running the live-image configuration.
+See [UPDATES.md](UPDATES.md) for migration and signed repository generation.

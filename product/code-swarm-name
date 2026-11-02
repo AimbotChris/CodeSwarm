@@ -1,0 +1,53 @@
+#!/usr/bin/python3
+"""Human-readable computer naming, independent of connection addresses."""
+import json
+import queue
+import runpy
+import subprocess
+import threading
+import tkinter as tk
+from tkinter import ttk
+
+HELPER = '/usr/local/libexec/code-swarm-name-helper'
+
+def main():
+    identity = runpy.run_path(HELPER)
+    root = tk.Tk(); root.title('Computer name — CodeSwarm'); root.geometry('580x350')
+    frame = ttk.Frame(root, padding=24); frame.pack(fill='both', expand=True)
+    ttk.Label(frame, text='Name this computer', font=('DejaVu Sans', 20, 'bold')).pack(anchor='w')
+    ttk.Label(frame, text='Choose a name you will recognize, like Office Mini or Atlas.\nYou can change it later from Home → Computer name.', wraplength=520, padding=(0,12)).pack(anchor='w')
+    value = tk.StringVar(value=identity['read_name']())
+    entry = ttk.Entry(frame, textvariable=value); entry.pack(fill='x'); entry.focus_set()
+    ttk.Label(frame, text='Your network address and saved T3 / desktop links stay the same.\nThis name is shared in CodeSwarm worker status when sharing is enabled.', wraplength=520, padding=(0,12)).pack(anchor='w')
+    message = tk.StringVar()
+    ttk.Label(frame, textvariable=message, wraplength=520).pack(anchor='w', pady=8)
+    events = queue.Queue()
+    busy = False
+    def save():
+        nonlocal busy
+        if busy: return
+        try: name = identity['validate_name'](value.get())
+        except ValueError as error: message.set(str(error)); return
+        busy = True; button.configure(state='disabled'); entry.configure(state='disabled')
+        message.set('Approve the system password prompt to save this name.')
+        def work():
+            try:
+                result = subprocess.run(['/usr/bin/pkexec', HELPER], input=json.dumps(name), text=True, capture_output=True, timeout=120)
+                events.put((result.returncode == 0, name))
+            except (OSError, subprocess.SubprocessError): events.put((False, name))
+        threading.Thread(target=work, daemon=True).start()
+    def drain():
+        nonlocal busy
+        try:
+            success, name = events.get_nowait()
+            busy = False; button.configure(state='normal'); entry.configure(state='normal')
+            message.set('Saved as ' + name + '. Existing connections are unchanged.' if success else 'Name was not saved. Approval may have been canceled; try again.')
+        except queue.Empty: pass
+        root.after(100, drain)
+    row = ttk.Frame(frame); row.pack(anchor='w', pady=8)
+    button = ttk.Button(row, text='Save name', command=save); button.pack(side='left')
+    ttk.Button(row, text='Close', command=root.destroy).pack(side='left', padx=8)
+    root.bind('<Return>', lambda event: save())
+    root.after(100, drain); root.mainloop()
+
+if __name__ == '__main__': main()

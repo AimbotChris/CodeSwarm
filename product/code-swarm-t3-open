@@ -1,0 +1,24 @@
+#!/usr/bin/python3
+"""Open the local T3 server. The service stays on loopback; pairing is separate."""
+import socket
+import subprocess
+import time
+
+ADDRESS = ('127.0.0.1', 3773)
+URL = 'http://127.0.0.1:3773/'
+
+
+def open_local():
+    subprocess.run(['systemctl', '--user', 'start', 'code-swarm-t3.service'], check=False)
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        try:
+            with socket.create_connection(ADDRESS, 0.2):
+                break
+        except OSError:
+            time.sleep(0.2)
+    subprocess.Popen(['/usr/bin/firefox-esr', URL])
+
+
+if __name__ == '__main__':
+    open_local()

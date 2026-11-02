@@ -13,9 +13,11 @@ Then ask in plain language:
 1. **Which tools would you like?** Offer ChatGPT, T3 Code, Codex CLI, Claude Code,
    OpenCode, and Development tools. Explain that Git, a browser, a terminal and
    recovery tools come with every image. Development tools adds Node.js/npm and a
-   C/C++ compiler. If unsure, suggest ChatGPT + T3 Code + Codex CLI.
+   C/C++ compiler. If unsure, suggest T3 Code as the daily workflow, with Codex CLI
+   so T3 has a provider. ChatGPT stays optional.
 2. **What should open when you log in?** Offer one selected tool, Terminal, or Home
-   only. Explain that it can be changed after installation.
+   only. Suggest T3 Code unless the user wants something else. Explain that it can
+   be changed after installation.
 
 Use answers already supplied instead of repeating questions. If T3 is selected
 without a bundled provider, ask which of Codex CLI, Claude Code or OpenCode to add.
@@ -36,8 +38,8 @@ is deliberately closed: no arbitrary package names, download URLs or shell comma
 ```json
 {
   "schema": 1,
-  "tools": ["chatgpt", "t3", "codex"],
-  "startup": "chatgpt"
+  "tools": ["t3", "codex"],
+  "startup": "t3"
 }
 ```
 

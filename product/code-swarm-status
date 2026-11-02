@@ -12,10 +12,17 @@ def snapshot():
     pid=values.get('MainPID','0')
     try: app='running' if pathlib.Path('/proc',pid,'comm').read_text().strip()=='ChatGPT' else 'starting'
     except OSError: app='unknown' if not values else 'failed' if values.get('ActiveState')=='failed' else 'stopped'
+    t3props=command(['systemctl','--user','show','code-swarm-t3','-p','ActiveState','-p','MainPID'])
+    t3values=dict(line.split('=',1) for line in t3props.splitlines() if '=' in line)
+    t3state=t3values.get('ActiveState','')
+    if t3state=='active':
+        try: t3='running' if pathlib.Path('/proc',t3values.get('MainPID','0'),'comm').read_text().strip()=='t3' else 'starting'
+        except OSError: t3='starting'
+    else: t3={'activating':'starting','failed':'failed','inactive':'stopped'}.get(t3state,'unknown')
     desktop=bool(os.environ.get('DISPLAY')) and bool(command(['xdpyinfo']))
     memory={line.split(':')[0]:int(line.split()[1]) for line in pathlib.Path('/proc/meminfo').read_text().splitlines()}
     disk=shutil.disk_usage(pathlib.Path.home())
-    return dict(schema=1,observed_at=time.time(),desktop='active' if desktop else 'inactive',app=app,
+    return dict(schema=1,observed_at=time.time(),desktop='active' if desktop else 'inactive',app=app,t3=t3,
         same_session_vnc=command(['systemctl','--user','is-active','code-swarm-vnc'])=='active',
         work='unknown',authentication='unknown',updates='approval required; installation disabled',
         resources=dict(memory_available_mib=round(memory['MemAvailable']/1024),memory_total_mib=round(memory['MemTotal']/1024),

@@ -1,0 +1,144 @@
+#!/usr/bin/python3 -I
+"""Owner-approved desktop setup and fail-closed Tailscale reconciliation."""
+import fcntl
+import json
+import os
+from pathlib import Path
+import pwd
+import re
+import secrets
+import subprocess
+import sys
+
+CONFIG = Path('/etc/codex-remote')
+STATE = Path('/run/code-swarm-remote.json')
+TARGET = 'http://127.0.0.1:6080'
+SERVICES = ['code-swarm-greeter-vnc.service', 'codex-websockify.service', 'code-swarm-status-broker.service']
+
+def run(*args, **kwargs):
+    return subprocess.run(args, check=True, capture_output=True, timeout=30, **kwargs)
+
+def route_state(config, host):
+    """Never adopt a public route or replace somebody else's handler."""
+    if not isinstance(config, dict): raise ValueError('Invalid Serve status')
+    if any((config.get('AllowFunnel') or {}).values()):
+        return 'conflict'
+    web = config.get('Web') or {}
+    endpoint = host + ':443'
+    if any(key.endswith(':443') and key != endpoint for key in web):
+        return 'conflict'
+    handlers = web.get(endpoint, {}).get('Handlers', {})
+    tcp = (config.get('TCP') or {}).get('443')
+    if not handlers and tcp is None:
+        return 'missing'
+    if handlers == {'/': {'Proxy': TARGET}} and tcp == {'HTTPS': True}:
+        return 'owned'
+    return 'conflict'
+
+def write(path, data, mode=0o600, group=0):
+    tmp = path.with_name(path.name + '.new')
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, mode)
+    with os.fdopen(fd, 'wb') as stream:
+        stream.write(data if isinstance(data, bytes) else data.encode())
+        stream.flush(); os.fsync(stream.fileno())
+    os.chmod(tmp, mode); os.chown(tmp, 0, group); tmp.replace(path)
+
+def state(status, message, url=None):
+    write(STATE, json.dumps(dict(state=status, message=message, url=url)), 0o644)
+
+def stop():
+    run('/usr/bin/systemctl', 'stop', *SERVICES)
+
+def reconcile():
+    if not (CONFIG / 'automatic').exists() or not (CONFIG / 'enabled').exists():
+        return
+    try:
+        data = json.loads(run('/usr/bin/tailscale', 'status', '--json').stdout)
+        if data.get('BackendState') != 'Running':
+            stop(); state('waiting', 'Waiting for Tailscale to connect.'); return
+        host = data.get('Self', {}).get('DNSName', '').rstrip('.')
+        if not re.fullmatch(r'[a-zA-Z0-9.-]+\.ts\.net', host):
+            raise ValueError('Tailscale has not supplied a private HTTPS hostname.')
+        config = json.loads(run('/usr/bin/tailscale', 'serve', 'status', '--json').stdout)
+        route = route_state(config, host)
+        if route == 'conflict':
+            stop(); state('attention', 'An existing Serve or Funnel configuration needs review. Desktop sharing is stopped.'); return
+        if route == 'missing':
+            run('/usr/bin/tailscale', 'serve', '--bg', '--https=443', TARGET)
+            config = json.loads(run('/usr/bin/tailscale', 'serve', 'status', '--json').stdout)
+            if route_state(config, host) != 'owned':
+                raise ValueError('The private desktop route could not be verified.')
+        run('/usr/sbin/nginx', '-t')
+        run('/usr/bin/systemctl', 'start', 'nginx.service', *SERVICES)
+        state('on', 'Private desktop services are running. Sign in with your desktop web password.', 'https://' + host + '/')
+    except (OSError, ValueError, subprocess.SubprocessError):
+        stop()
+        state('attention', 'Desktop sharing could not start. Check Tailscale HTTPS approval, route conflicts, and local services; then retry.')
+
+def owner():
+    uid = int(os.environ.get('PKEXEC_UID', os.environ.get('SUDO_UID', '0')))
+    account = pwd.getpwuid(uid)
+    if uid < 1000 or not Path(account.pw_dir).is_dir():
+        raise ValueError('Run setup from the installed desktop owner account.')
+    if (CONFIG / 'owner').exists() and (CONFIG / 'owner').read_text().strip() != account.pw_name:
+        raise ValueError('Remote access belongs to another local owner.')
+    return account
+
+def enable(account, password):
+    if not isinstance(password, str) or not 12 <= len(password) or len(password.encode()) > 72 or any(c in password for c in '\r\n\x00'):
+        raise ValueError('Use at least 12 characters, up to 72 UTF-8 bytes, without line breaks.')
+    if (CONFIG / 'enabled').exists() and not (CONFIG / 'automatic').exists():
+        raise ValueError('Existing manual remote access needs migration review before automatic setup.')
+    CONFIG.mkdir(mode=0o755, parents=True, exist_ok=True)
+    if CONFIG.is_symlink(): raise ValueError('Remote configuration must be a real directory.')
+    group = pwd.getpwnam('www-data').pw_gid
+    # Credentials never appear in argv, process logs, the source bundle, or the URL.
+    web = run('/usr/bin/htpasswd', '-niB', account.pw_name, input=(password + '\n').encode()).stdout
+    vnc = secrets.token_urlsafe(12)[:8]
+    encoded = run('/usr/bin/tigervncpasswd', '-f', input=(vnc + '\n').encode()).stdout
+    write(CONFIG / 'web.htpasswd', web, 0o640, group)
+    write(CONFIG / 'greeter.passwd', encoded)
+    write(CONFIG / 'desktop-credentials.json', json.dumps({'password': vnc}), 0o640, group)
+    write(CONFIG / 'owner', account.pw_name + '\n', 0o644)
+    write(CONFIG / 'access-model', 'greeter\n', 0o644)
+    site = Path('/etc/nginx/sites-enabled/codex-remote')
+    if site.exists() and site.resolve() != Path('/etc/nginx/sites-available/code-swarm-desktop'):
+        raise ValueError('The existing desktop web configuration needs review.')
+    if not site.is_symlink(): site.symlink_to('/etc/nginx/sites-available/code-swarm-desktop')
+    run('/usr/sbin/nginx', '-t')
+    write(CONFIG / 'automatic', '1\n', 0o644)
+    write(CONFIG / 'enabled', '1\n', 0o644)
+    # Disabled legacy boot services are started only by our connection reconciler.
+    run('/usr/bin/systemctl', 'disable', *SERVICES)
+    run('/usr/bin/systemctl', 'stop', *SERVICES)
+    run('/usr/bin/systemctl', 'reload-or-restart', 'nginx.service')
+    run('/usr/bin/systemctl', 'enable', '--now', 'code-swarm-remote.timer')
+    reconcile()
+
+def disable():
+    (CONFIG / 'automatic').unlink(missing_ok=True)
+    (CONFIG / 'enabled').unlink(missing_ok=True)
+    stop()
+    run('/usr/bin/systemctl', 'disable', '--now', 'code-swarm-remote.timer')
+    # Do not delete routes: another administrator may have changed them.
+    state('off', 'Desktop sharing is off. The inactive private proxy route is retained.')
+
+def main():
+    if os.geteuid() != 0 or len(sys.argv) != 2 or sys.argv[1] not in ('enable', 'disable', 'reconcile'):
+        raise ValueError('Use the installed desktop setup.')
+    lock = open('/run/code-swarm-remote.lock', 'w')
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    if sys.argv[1] == 'reconcile': reconcile(); return
+    account = owner()
+    if sys.argv[1] == 'disable': disable()
+    else:
+        payload = sys.stdin.buffer.read(8193)
+        if len(payload) > 8192: raise ValueError('Setup input is too long.')
+        enable(account, json.loads(payload)['password'])
+    print(STATE.read_text())
+
+if __name__ == '__main__':
+    try: main()
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        print(json.dumps({'state': 'attention', 'message': 'Setup did not finish. Check the remote access guide and local service status.'}))
+        sys.exit(1)

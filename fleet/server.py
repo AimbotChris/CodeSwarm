@@ -78,7 +78,7 @@ def peer_row(peer, config, probe=fetch, now=None):
     host = str(peer.get('DNSName', '')).rstrip('.').lower()
     row = dict(id=peer.get('ID', host), name=peer.get('HostName') or host or 'Unnamed peer',
                hostname=host, os=peer.get('OS', 'unknown'), transport='online' if peer.get('Online') is True else 'offline' if peer.get('Online') is False else 'unknown',
-               last_seen=peer.get('LastSeen'), desktop='unknown', app='unknown', worker='unknown',
+               last_seen=peer.get('LastSeen'), desktop='unknown', app='unknown', t3='unknown', worker='unknown',
                telemetry='not configured', desktop_url=None, detail='No worker telemetry configured.')
     item = config.get(host)
     if not item:
@@ -96,16 +96,20 @@ def peer_row(peer, config, probe=fetch, now=None):
         data = json.loads(body)
         age = now - float(data['observed_at'])
         if data.get('schema') != 1 or age < -30 or age > 90:
-            row.update(telemetry='stale', detail='Worker timestamp is stale or clock differs; states are unknown.')
+            row.update(telemetry='stale', t3='unknown', detail='Worker timestamp is stale or clock differs; states are unknown.')
             return row
+        name = data.get('computer_name')
+        if isinstance(name, str) and 1 <= len(name) <= 48 and all(c.isalnum() or c in " ._()-'" for c in name) and any(c.isalnum() for c in name):
+            row['name'] = name
         row['telemetry'] = 'fresh'
         row['expires_at'] = min(float(data['observed_at']) + 90, now + 90)
         row['desktop'] = data.get('desktop') if data.get('desktop') in ('active', 'inactive', 'needs-login', 'display-unavailable') else 'unknown'
         row['app'] = data.get('app') if data.get('app') in ('running', 'starting', 'stopped', 'failed') else 'unknown'
-        row['worker'] = 'unknown' # Process presence cannot establish authentication or active Codex work.
+        row['t3'] = data.get('t3') if data.get('t3') in ('running', 'starting', 'stopped', 'failed') else 'unknown'
+        row['worker'] = 'unknown' # Process presence cannot establish authentication or active work.
         row['resources'] = {k: data.get('resources', {}).get(k) for k in ('memory_available_mib', 'memory_total_mib', 'disk_free_gib', 'disk_total_gib', 'uptime_seconds')}
         row['updates'] = data.get('updates', 'unknown')
-        row['detail'] = 'Fresh worker report. ChatGPT authentication and active jobs are not observable.'
+        row['detail'] = 'Fresh worker report. ChatGPT and T3 authentication and active jobs are not observable.'
         if row['desktop'] == 'needs-login':
             row['detail'] = 'Computer is at its login screen. OS login and encrypted-keyring unlock are still required.'
         elif row['desktop'] == 'display-unavailable':
@@ -118,7 +122,7 @@ def peer_row(peer, config, probe=fetch, now=None):
             else:
                 row['detail'] += ' Desktop route unavailable (HTTP ' + str(code) + ').'
     except Exception as e:
-        row.update(telemetry='error', desktop='unknown', app='unknown', desktop_url=None,
+        row.update(telemetry='error', desktop='unknown', app='unknown', t3='unknown', desktop_url=None,
                    detail=str(e)[:180])
     return row
 

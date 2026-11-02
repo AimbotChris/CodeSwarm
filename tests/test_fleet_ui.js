@@ -5,15 +5,16 @@ class Element{constructor(tag){this.tag=tag;this.children=[];this.attrs={};this.
 const ids={};for(const id of ['filter','workers','empty','empty-detail','total','online','ready','refresh','status','error','troubleshooting','technical-detail'])ids[id]=new Element(id);
 const events={},timers={};const document={hidden:false,getElementById:id=>ids[id],createElement:t=>new Element(t),addEventListener:(n,f)=>events[n]=f};
 let emptyFixture=null;
-const snapshot=()=>emptyFixture||({observed_at:now,devices:[{id:'qa',name:'QA worker',hostname:'qa.example.ts.net',os:'linux',transport:'online',desktop:'active',app:'running',worker:'unknown',telemetry:'fresh',expires_at:now+60,desktop_url:'https://qa.example.ts.net/vnc.html',detail:'QA fixture'}],error:null});
+const snapshot=()=>emptyFixture||({observed_at:now,devices:[{id:'qa',name:'QA worker',hostname:'qa.example.ts.net',os:'linux',transport:'online',desktop:'active',app:'stopped',t3:'running',worker:'unknown',telemetry:'fresh',expires_at:now+60,desktop_url:'https://qa.example.ts.net/vnc.html',detail:'QA fixture'}],error:null});
 class Clock extends Date{static now(){return now*1000;}}
 const context=vm.createContext({document,Date:Clock,console,Number,JSON,AbortController,AbortSignal,setInterval:(f,n)=>timers[n]=f,fetch:async()=>{calls++;if(mode==='hang')return new Promise(()=>{});if(mode==='error')throw Error('offline');return{ok:true,json:async()=>snapshot()};}});
 vm.runInContext(fs.readFileSync('fleet/static/state.js','utf8'),context);vm.runInContext(fs.readFileSync('fleet/static/app.js','utf8'),context);
 const links=()=>{const found=[];function walk(e){if(e.tag==='a')found.push(e);e.children.forEach(walk);}walk(ids.workers);return found;};
+const texts=()=>{const found=[];function walk(e){found.push(e.textContent);e.children.forEach(walk);}walk(ids.workers);return found;};
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 (async()=>{
- await tick();assert.equal(links().length,1);assert.equal(ids.ready.textContent,1);
- mode='hang';context.refresh();await tick();now=1061;timers[1000]();assert.equal(links().length,0);assert.equal(ids.ready.textContent,0);assert.equal(ids.refresh.disabled,true);
+ await tick();assert.equal(links().length,1);assert.equal(ids.ready.textContent,1);assert.ok(texts().includes('running'));assert.ok(texts().includes('stopped'));
+ mode='hang';context.refresh();await tick();now=1061;timers[1000]();assert.equal(links().length,0);assert.equal(ids.ready.textContent,0);assert.equal(ids.refresh.disabled,true);assert.ok(!texts().includes('running'));
  document.hidden=true;now=1199;const before=calls;document.hidden=false;events.visibilitychange();await tick();assert.equal(calls,before+1);assert.equal(links().length,0);assert.equal(ids.online.textContent,0);
  mode='ok';await context.refresh(true);assert.equal(links().length,1);
  const staleLink=links()[0];now+=61;let prevented=false;events.click({target:{closest:()=>staleLink},preventDefault:()=>prevented=true});assert.equal(prevented,true);assert.equal(links().length,0);await tick();

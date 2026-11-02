@@ -12,6 +12,8 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 workflow = runpy.run_path(str(ROOT / 'product/code-swarm-workflow'))
+opener = runpy.run_path(str(ROOT / 'product/code-swarm-t3-open'))
+pair = runpy.run_path(str(ROOT / 'product/code-swarm-t3-pair'))
 toolchain = runpy.run_path(str(ROOT / 'scripts/toolchain.py'))
 configure = runpy.run_path(str(ROOT / 'scripts/configure-workflows.py'))['configure']
 
@@ -26,7 +28,7 @@ class WorkflowTests(unittest.TestCase):
         self.addCleanup(self.env.stop)
 
     def test_personal_choice_persists_and_invalid_values_fall_back(self):
-        self.assertEqual(workflow['get_default'](), 'chatgpt')
+        self.assertEqual(workflow['get_default'](), 't3')
         for name in workflow['TOOLS']:
             workflow['set_default'](name)
             self.assertEqual(workflow['get_default'](), name)
@@ -34,9 +36,28 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(path.stat().st_mode & 0o777, 0o600)
         for content in ['bad json', 'null', '{"startup": "shell command"}', '{"startup": []}']:
             path.write_text(content)
-            self.assertEqual(workflow['get_default'](), 'chatgpt')
+            self.assertEqual(workflow['get_default'](), 't3')
         with self.assertRaises(ValueError):
             workflow['set_default']('unlisted')
+
+    def test_local_t3_open_uses_loopback_only(self):
+        with patch.object(opener['subprocess'], 'run') as run_command, \
+             patch.object(opener['subprocess'], 'Popen') as popen, \
+             patch.object(opener['socket'], 'create_connection'):
+            opener['open_local']()
+        run_command.assert_called_once_with(['systemctl', '--user', 'start', 'code-swarm-t3.service'], check=False)
+        popen.assert_called_once_with(['/usr/bin/firefox-esr', 'http://127.0.0.1:3773/'])
+
+    def test_t3_pairing_uses_a_separate_tailscale_port(self):
+        with patch.object(pair['os'], 'geteuid', return_value=1000), \
+             patch.object(pair['shutil'], 'which', return_value='/usr/local/bin/t3'):
+            command = pair['pair_command']()
+        self.assertEqual(command, ['t3', 'pair', '--tailscale', '--tailscale-serve-port', '8443'])
+        self.assertNotIn('443', command)
+        self.assertNotIn('0.0.0.0', command)
+        with patch.object(pair['os'], 'geteuid', return_value=0):
+            with self.assertRaises(SystemExit):
+                pair['pair_command']()
 
     def test_launches_use_provider_auth_without_shell_or_privilege(self):
         for name, expected in [('codex', ['codex', 'login']), ('claude', ['claude', 'auth', 'login']),
@@ -46,7 +67,7 @@ class WorkflowTests(unittest.TestCase):
             workflow['launch']('none')
             popen.assert_not_called()
             workflow['launch']('t3')
-            popen.assert_called_once_with(['systemctl', '--user', 'start', 'code-swarm-t3.service'])
+            popen.assert_called_once_with(['/usr/local/bin/code-swarm-t3-open'])
 
 
 class ImageTests(unittest.TestCase):
@@ -73,14 +94,40 @@ class ImageTests(unittest.TestCase):
                     entry.mode = 0o755
                     tar.addfile(entry, io.BytesIO(data))
             self.items.append(dict(name=name, file=path.name, kind='tar', sha256=toolchain['digest'](path)))
-        deb = self.source / 'vendor/t3.deb'
-        deb.write_bytes(b'synthetic package')
-        self.items.append(dict(name='t3-code', file=deb.name, kind='deb', sha256=toolchain['digest'](deb)))
+        t3_archive = self.source / 'vendor/t3.tar.gz'
+        with tarfile.open(t3_archive, 'w:gz') as tar:
+            data = b'#!/bin/sh\necho synthetic\n'
+            entry = tarfile.TarInfo('t3-fixture/t3')
+            entry.size = len(data)
+            entry.mode = 0o755
+            tar.addfile(entry, io.BytesIO(data))
+        self.items.append(dict(name='t3', file=t3_archive.name, kind='tar', sha256=toolchain['digest'](t3_archive),
+                               member='t3-fixture/t3'))
+        t3_license = self.source / 'vendor/t3-license.txt'
+        t3_license.write_text('Synthetic T3 license')
+        self.items.append(dict(name='t3-license', file=t3_license.name, kind='notice', sha256=toolchain['digest'](t3_license)))
         notice = self.source / 'vendor/upstream-license.txt'
         notice.write_text('Synthetic upstream license fixture')
         self.items.append(dict(name='upstream-license', file=notice.name, kind='notice', sha256=toolchain['digest'](notice)))
         self.manifest = self.source / 'config/toolchain.json'
         self.manifest.write_text(json.dumps({'architecture': 'amd64', 'inputs': self.items}))
+
+    def test_pinned_t3_archive_is_the_loopback_server(self):
+        manifest = json.loads((ROOT / 'config/toolchain.json').read_text())
+        item = next(entry for entry in manifest['inputs'] if entry['name'] == 't3')
+        self.assertEqual(item['version'], 'v0.1.4')
+        self.assertEqual(item['kind'], 'tar')
+        self.assertEqual(item['sha256'], '8d759aff8b20f06fd2f4d20653b09b3bdffab88dee7752866582005cb4f031b9')
+        self.assertEqual(item['member'], 't3-0.1.4-linux-x64/t3')
+        notice = next(entry for entry in manifest['inputs'] if entry['name'] == 't3-license')
+        self.assertEqual(notice['kind'], 'notice')
+
+    def test_tool_executable_path_cannot_escape(self):
+        item = next(entry for entry in self.items if entry['name'] == 't3')
+        item['member'] = '../escaped'
+        self.manifest.write_text(json.dumps({'architecture': 'amd64', 'inputs': self.items}))
+        with self.assertRaisesRegex(RuntimeError, 'Unsafe tool executable'):
+            self.prepare_recipe()
 
     def test_changed_artifact_stops_before_staging(self):
         (self.source / 'vendor' / self.items[-1]['file']).write_bytes(b'changed')
@@ -107,6 +154,8 @@ class ImageTests(unittest.TestCase):
     def prepare_recipe(self, selection=None):
         (self.source / 'scripts/toolchain.py').write_text((ROOT / 'scripts/toolchain.py').read_text())
         (self.source / 'product/code-swarm-workflow').write_text((ROOT / 'product/code-swarm-workflow').read_text())
+        (self.source / 'product/code-swarm-t3-open').write_text((ROOT / 'product/code-swarm-t3-open').read_text())
+        (self.source / 'product/code-swarm-t3-pair').write_text((ROOT / 'product/code-swarm-t3-pair').read_text())
         (self.source / 'docs/WORKFLOWS.md').write_text('Workflow guide')
         (self.source / 'LICENSE').write_text('Synthetic license fixture')
         (self.source / 'THIRD-PARTY.md').write_text('Synthetic notice fixture')
@@ -138,13 +187,24 @@ class ImageTests(unittest.TestCase):
             self.assertTrue(link.is_symlink())
             self.assertTrue((includes / str(link.readlink()).lstrip('/')).is_file())
         self.assertTrue((includes / 'opt/code-swarm/tools/codex/bin/codex-code-mode-host').exists())
-        self.assertTrue((config / 'packages.chroot/t3.deb').exists())
+        self.assertFalse((config / 'packages.chroot').exists() and any((config / 'packages.chroot').glob('*.deb')))
+        link = includes / 'usr/local/bin/t3'
+        self.assertTrue(link.is_symlink())
+        self.assertTrue((includes / 'opt/code-swarm/tools/t3/t3-fixture/t3').is_file())
         self.assertEqual((includes / 'usr/share/doc/code-swarm/vendor/upstream-license.txt').read_text(),
                          'Synthetic upstream license fixture')
         self.assertEqual(json.loads((includes / 'usr/share/code-swarm/toolchain.json').read_text())['inputs'], self.items)
+        self.assertEqual((includes / 'usr/share/doc/code-swarm/vendor/t3-license.txt').read_text(), 'Synthetic T3 license')
         service = (includes / 'etc/systemd/user/code-swarm-t3.service').read_text()
-        self.assertIn('ExecStart=/usr/bin/t3code', service)
+        self.assertIn('ExecStart=/usr/local/bin/t3 serve --host 127.0.0.1 --port 3773', service)
+        self.assertIn('Environment=T3CODE_HOST=127.0.0.1', service)
+        self.assertNotIn('0.0.0.0', service)
+        self.assertNotIn('tailscale-serve', service)
         self.assertNotIn('User=root', service)
+        opener = (includes / 'usr/local/bin/code-swarm-t3-open').read_text()
+        self.assertIn('http://127.0.0.1:3773/', opener)
+        self.assertIn('--tailscale-serve-port', (includes / 'usr/local/bin/code-swarm-t3-pair').read_text())
+        self.assertIn('t3 --version', (config / 'hooks/live/0895-workflow-tools.hook.chroot').read_text())
         self.assertIn('claude --version', (config / 'hooks/live/0895-workflow-tools.hook.chroot').read_text())
 
     def test_personal_recipe_excludes_unselected_tools_and_changes_startup(self):
@@ -154,12 +214,15 @@ class ImageTests(unittest.TestCase):
         self.assertNotIn('nodejs', packages.read_text().splitlines())
         self.assertTrue((includes / 'usr/local/bin/claude').is_symlink())
         self.assertFalse((includes / 'usr/local/bin/codex').exists())
-        self.assertFalse((config / 'packages.chroot/t3.deb').exists())
+        self.assertFalse((includes / 'usr/local/bin/t3').exists())
         self.assertFalse((includes / 'etc/systemd/user/code-swarm-t3.service').exists())
         smoke = (config / 'hooks/live/0895-workflow-tools.hook.chroot').read_text()
         self.assertIn('claude --version', smoke)
         self.assertNotIn('codex --version', smoke)
-        self.assertNotIn(' t3code', smoke)
+        self.assertNotIn('t3 --version', smoke)
+        staged = [item['name'] for item in json.loads((includes / 'usr/share/code-swarm/toolchain.json').read_text())['inputs']]
+        self.assertNotIn('t3', staged)
+        self.assertNotIn('t3-license', staged)
         self.assertEqual(json.loads((includes / 'etc/code-swarm/workflow.json').read_text()), choice)
         self.assertEqual(json.loads((includes / 'etc/skel/.config/code-swarm/workflow.json').read_text()), {'startup': 'claude'})
 

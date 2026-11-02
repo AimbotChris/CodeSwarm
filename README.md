@@ -2,14 +2,16 @@
 
 A lightweight Debian coding workstation for x86_64 thin clients.
 
-CodeSwarm brings your coding tools into one simple desktop. ChatGPT is the default
-workflow, with T3 Code, Codex CLI, Claude Code, OpenCode, Git, and a terminal also
+CodeSwarm brings your coding tools into one simple desktop. T3 Code is the default
+workflow. Codex CLI, Claude Code, OpenCode, ChatGPT, Git, and a terminal are also
 available. Choose what opens at login from **Home → Workflows**. Sign in with your
-own provider accounts and use the tools directly or through T3 Code.
+own provider accounts. T3 Code runs their work on this computer, and you can pair
+another device to it after Tailscale enrollment.
 
 **Status: prototype.** This repository contains source and image-building recipes,
-not a supported OS release or a downloadable installer. The current multi-provider
-image still needs a full build, boot/install test, and hardware qualification.
+not a supported OS release or a downloadable installer. The latest source still needs a fresh full-image acceptance run and hardware
+qualification. An earlier private T3 image and the management package have been
+exercised on a user VM; that is not a validated public image release.
 See [validation status](docs/STATUS.md) for what has actually been tested.
 
 ## Make your own ISO
@@ -36,6 +38,7 @@ CodeSwarm does not host installer images.
 
 - Debian 13 amd64 with a small Openbox/Xorg desktop and local recovery controls.
 - ChatGPT and T3 Code, plus native Codex, Claude Code, and OpenCode CLIs.
+  T3 Code serves this computer on `127.0.0.1:3773`. Pairing uses Tailscale port 8443 so desktop sharing can keep port 443.
 - Git, SSH client, ripgrep, build tools, and Debian Node.js/npm.
 - A personal startup choice: any bundled workflow, a terminal, or Home only.
 - Optional Tailscale connectivity and a local, read-only worker console.
@@ -77,8 +80,9 @@ credentials and must never be published.
 
 ## Current limits
 
-Crash recovery detects process exits, not hangs or idle work. Fleet app status
-currently refers to ChatGPT only. Automatic update installation, global job
+Crash recovery detects process exits, not hangs or idle work. Fleet status shows
+the ChatGPT process and the T3 server process separately, and neither one means
+the account is signed in or a job is active. Automatic update installation, global job
 draining, unattended provider sign-in, and OS rollback are not implemented.
 Pinned third-party tools need separate update review. Linux Computer Use is not
 claimed. Hardware and headless operation still require testing on each model.
@@ -93,3 +97,21 @@ Third-party software retains its own licenses and terms, including proprietary
 applications downloaded by the build. See [THIRD-PARTY.md](THIRD-PARTY.md) before
 distributing an image. CodeSwarm is an independent project, not an official OpenAI,
 Anthropic, Debian, T3, or Tailscale distribution.
+
+### Private desktop and in-place updates
+
+The current source adds **Private desktop setup** to Home and Connect Tailscale.
+Once approved by the owner, it reconnects over private Tailscale HTTPS after boot
+and provides explicit clipboard and password-field paste controls. See
+[remote setup](product/REMOTE-ACCESS.md) and the [package/OTA path](docs/UPDATES.md).
+The migration package avoids rebuilding an existing VM; a production signed
+CodeSwarm repository is not yet provisioned.
+
+### Computer names
+
+Choose a readable name at first login or from **Home → Computer name**. CodeSwarm
+shows it in Home, connection setup, and configured Workers while preserving saved
+connection addresses. See [computer names](docs/COMPUTER-NAMES.md).
+
+For agents updating the project website, use the evidence-bounded
+[website handoff](docs/WEBSITE-AGENT-HANDOFF.md).

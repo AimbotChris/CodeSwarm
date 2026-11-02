@@ -27,10 +27,10 @@ def selected_manifest(source):
     manifest = json.loads((source / 'config/toolchain.json').read_text())
     selected = set(selection['tools'])
     def included(item):
-        owner = {'t3-code': 't3', 'codex-license': 'codex', 'codex-notice': 'codex',
+        owner = {'t3-license': 't3', 'codex-license': 'codex', 'codex-notice': 'codex',
                  'opencode-license': 'opencode'}.get(item['name'], item['name'])
         # Unknown notices stay with the source's reviewed bundle; never execute them.
-        return owner in selected or (item['kind'] == 'notice' and owner not in {'codex', 'opencode'})
+        return owner in selected or (item['kind'] == 'notice' and owner not in {'t3', 'codex', 'opencode'})
     return {**manifest, 'inputs': [item for item in manifest['inputs'] if included(item)]}
 
 
@@ -84,8 +84,14 @@ def stage(source, build):
         if dest.exists():
             raise RuntimeError('Refusing to overwrite staged tool: ' + item['name'])
         extract(archive, dest)
-        member = {'codex': 'bin/codex', 'claude': 'package/claude', 'opencode': 'opencode'}[item['name']]
-        executable = dest / member
+        member = item.get('member') or {'codex': 'bin/codex', 'claude': 'package/claude',
+                                         'opencode': 'opencode'}.get(item['name'])
+        if not member:
+            raise RuntimeError('Missing tool executable path: ' + item['name'])
+        relative = Path(member)
+        if relative.is_absolute() or '..' in relative.parts:
+            raise RuntimeError('Unsafe tool executable path: ' + item['name'])
+        executable = dest / relative
         if not executable.is_file():
             raise RuntimeError('Missing tool executable: ' + item['name'])
         executable.chmod(0o755)

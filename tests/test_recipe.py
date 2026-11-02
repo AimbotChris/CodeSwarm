@@ -15,7 +15,7 @@ r = runpy.run_path(str(ROOT / 'builder/recipe.py'))
 class RecipeTests(unittest.TestCase):
     def test_template_and_json_agree(self):
         selection = r['read'](ROOT / 'BUILD-MY-ISO.md')
-        self.assertEqual(selection, {'schema': 1, 'tools': ['chatgpt', 't3', 'codex', 'development'], 'startup': 'chatgpt'})
+        self.assertEqual(selection, {'schema': 1, 'tools': ['chatgpt', 't3', 'codex', 'development'], 'startup': 't3'})
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / 'recipe.json'
             path.write_text(json.dumps(selection))
@@ -41,7 +41,7 @@ class RecipeTests(unittest.TestCase):
             for bad in [text.replace('- [ ] Claude Code', '- [x] unknown tool'),
                         text + '\nOpen at login: Terminal\n',
                         text.replace('- [ ] Claude Code', '- [ ] OpenCode'),
-                        text.replace('- [x] ChatGPT', '- [ ] ChatGPT')]:
+                        text.replace('- [x] T3 Code', '- [ ] T3 Code')]:
                 path.write_text(bad)
                 with self.assertRaises(ValueError):
                     r['read'](path)

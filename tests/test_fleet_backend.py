@@ -10,7 +10,7 @@ class FleetTests(unittest.TestCase):
  def probe(self,url,method='GET'):return (401,b'') if method=='HEAD' else (200,json.dumps(self.status).encode())
  def row(self):return m.peer_row(self.peer,self.config,self.probe,1000)
  def test_fresh_password_gate(self):
-  r=self.row();self.assertIsNotNone(r['desktop_url']);self.assertEqual(r['worker'],'unknown');self.assertEqual(r['app'],'running')
+  r=self.row();self.assertIsNotNone(r['desktop_url']);self.assertEqual(r['worker'],'unknown');self.assertEqual(r['app'],'running');self.assertEqual(r['t3'],'unknown')
  def test_unconfigured(self):self.assertEqual(m.peer_row(self.peer,{})['desktop'],'unknown')
  def test_offline_no_probe(self):
   self.peer['Online']=False;r=self.row();self.assertIsNone(r['desktop_url']);self.assertEqual(r['app'],'unknown')
@@ -24,6 +24,10 @@ class FleetTests(unittest.TestCase):
  def test_no_session(self):self.status['desktop']='inactive';self.assertIsNone(self.row()['desktop_url'])
  def test_vnc_crashed(self):self.status['same_session_vnc']=False;self.assertIsNone(self.row()['desktop_url'])
  def test_app_is_not_work(self):self.status['app']='failed';r=self.row();self.assertEqual(r['app'],'failed');self.assertEqual(r['worker'],'unknown')
+ def test_t3_process_is_not_authentication(self):
+  self.status['t3']='running';r=self.row();self.assertEqual(r['t3'],'running');self.assertEqual(r['worker'],'unknown');self.assertEqual(r['app'],'running')
+  self.status['t3']='signed-in';self.assertEqual(self.row()['t3'],'unknown')
+  self.status['t3']='running';self.status['observed_at']=100;self.assertEqual(self.row()['t3'],'unknown')
  def test_network_failure(self):
   def fail(*args):raise TimeoutError('Worker timed out')
   r=m.peer_row(self.peer,self.config,fail,1000);self.assertEqual(r['telemetry'],'error');self.assertEqual(r['app'],'unknown')

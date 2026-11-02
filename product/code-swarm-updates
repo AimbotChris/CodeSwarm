@@ -1,0 +1,20 @@
+#!/usr/bin/python3
+"""Owner-visible APT maintenance; no hidden job readiness inference."""
+import subprocess
+import tkinter as tk
+from tkinter import ttk
+
+
+def main():
+    root=tk.Tk(); root.title('Updates — Code Swarm OS'); root.geometry('640x360')
+    frame=ttk.Frame(root,padding=24); frame.pack(fill='both',expand=True)
+    ttk.Label(frame,text='Update this computer',font=('DejaVu Sans',20,'bold')).pack(anchor='w')
+    ttk.Label(frame,text='Debian and configured signed repositories supply updates. CodeSwarm updates require the release channel to be installed once. Your projects and account data stay on this computer.',wraplength=570,padding=(0,12)).pack(anchor='w')
+    ttk.Label(frame,text='Save your work and stop running jobs before installing. Updates may restart services or need a reboot. This app cannot tell whether every provider is idle.',wraplength=570,padding=(0,12)).pack(anchor='w')
+    def launch(action):
+        subprocess.Popen(['/usr/bin/xterm','-hold','-T','CodeSwarm updates','-e','/usr/bin/pkexec','/usr/local/libexec/code-swarm-update-helper',action])
+    for label,action in [('Check repositories','check'),('Download available updates','download'),('Install updates…','install')]:
+        ttk.Button(frame,text=label,command=lambda value=action:launch(value)).pack(anchor='w',pady=5)
+    root.mainloop()
+
+if __name__ == '__main__': main()

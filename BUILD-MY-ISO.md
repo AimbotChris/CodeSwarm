@@ -19,15 +19,16 @@ Put an `x` in the boxes you want. Leave the others empty.
 <!-- codeswarm-tools:end -->
 
 Git, a browser, a terminal, the desktop and recovery tools are always included.
-Development tools adds Node.js/npm and a C/C++ build toolchain. T3 Code needs at
-least one checked provider: Codex CLI, Claude Code or OpenCode.
+Development tools adds Node.js/npm and a C/C++ build toolchain. T3 Code runs a
+local server and needs at least one checked provider: Codex CLI, Claude Code
+or OpenCode.
 
 ## When I log in
 
 Change the line below to ChatGPT, T3 Code, Codex CLI, Claude Code, OpenCode,
 Terminal, or Home only. If you choose a tool, check its box above too.
 
-Open at login: ChatGPT
+Open at login: T3 Code
 
 The result is a Debian-based installer for an x86_64 PC. Windows, macOS and Linux
 can be the starting computer for the agent-guided process; local VM setup depends

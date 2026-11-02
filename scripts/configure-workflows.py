@@ -19,17 +19,22 @@ def configure(source, root):
 
 
     write_workflow('usr/local/bin/code-swarm-workflow', (source / 'product/code-swarm-workflow').read_text(), 0o755)
+    write_workflow('usr/local/bin/code-swarm-t3-open', (source / 'product/code-swarm-t3-open').read_text(), 0o755)
+    write_workflow('usr/local/bin/code-swarm-t3-pair', (source / 'product/code-swarm-t3-pair').read_text(), 0o755)
     write_workflow('usr/share/code-swarm/WORKFLOWS.md', (source / 'docs/WORKFLOWS.md').read_text())
     for name in ['LICENSE', 'THIRD-PARTY.md']:
         write_workflow('usr/share/doc/code-swarm/' + name, (source / name).read_text())
     write_workflow('etc/code-swarm/workflow.json', json.dumps(selection, indent=2) + '\n')
     write_workflow('etc/skel/.config/code-swarm/workflow.json', json.dumps({'startup': selection['startup']}) + '\n')
     write_workflow('etc/systemd/user/code-swarm-t3.service', '''[Unit]
-    Description=T3 Code multi-provider workspace
+    Description=T3 Code loopback server
     StartLimitIntervalSec=300
     StartLimitBurst=4
     [Service]
-    ExecStart=/usr/bin/t3code --ozone-platform=x11
+    WorkingDirectory=%h
+    Environment=T3CODE_HOST=127.0.0.1
+    Environment=T3CODE_PORT=3773
+    ExecStart=/usr/local/bin/t3 serve --host 127.0.0.1 --port 3773
     Restart=on-failure
     RestartSec=15
     TimeoutStopSec=60
@@ -98,7 +103,7 @@ def configure(source, root):
         if name in selection['tools']:
             smoke.append('timeout 30 ' + name + ' --version')
     if 't3' in selection['tools']:
-        smoke += ['test -x /usr/bin/t3code', "dpkg-query -W -f='${Package} ${Version}\\n' t3code"]
+        smoke += ['timeout 30 t3 --version']
     if 'chatgpt' in selection['tools']:
         smoke += ['test -x /usr/bin/chatgpt', "dpkg-query -W -f='${Package} ${Version}\\n' chatgpt"]
     first, separator, rest = hook.read_text().partition('\n')

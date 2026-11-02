@@ -10,5 +10,5 @@ The old browser-local saved inventory is retained as `offline-inventory.html`; i
 
 Probe processes enforce total per-peer and aggregate deadlines, including DNS/TLS/trickled responses. At most two probes run at once, and overdue peers return unknown. Concurrent refreshes do not queue behind a lock. The browser independently expires reports/links, refreshes on visibility return and blocks an expired link at click time.
 
-App telemetry describes ChatGPT only. T3 Code, Claude Code, OpenCode and their
-authentication or work activity are not monitored. See [current status](../docs/STATUS.md).
+ChatGPT and the T3 server are separate process reports. Claude Code, OpenCode,
+provider authentication, and work activity are not monitored. See [current status](../docs/STATUS.md).

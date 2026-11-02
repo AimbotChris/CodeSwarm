@@ -14,7 +14,7 @@ LABELS = {'ChatGPT': 'chatgpt', 'T3 Code': 't3', 'Codex CLI': 'codex',
           'Development tools': 'development'}
 STARTUP = {**{k: v for k, v in LABELS.items() if v != 'development'},
            'Terminal': 'terminal', 'Home only': 'none'}
-DEFAULT = {'schema': 1, 'tools': list(LABELS.values()), 'startup': 'chatgpt'}
+DEFAULT = {'schema': 1, 'tools': list(LABELS.values()), 'startup': 't3'}
 
 
 def validate(value):

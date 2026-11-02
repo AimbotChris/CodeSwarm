@@ -221,3 +221,5 @@ exec(Path('/work/scripts/polish-r7.py').read_text())
 
 import runpy
 runpy.run_path('/work/scripts/configure-workflows.py')['configure'](Path('/work'), Path('/work/build'))
+
+runpy.run_path('/work/scripts/configure-management.py')['configure'](Path('/work'), Path('/work/build'))
