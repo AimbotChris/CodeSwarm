@@ -16,7 +16,7 @@ jobs:
       - name: Python tests (synthetic only)
         run: /usr/bin/python3 -m unittest discover -s tests -v
       - name: Frontend tests
-        run: node tests/test_fleet.js && node tests/test_fleet_ui.js
+        run: node tests/test_fleet.js && node tests/test_fleet_ui.js && node tests/test_desktop.mjs
       - name: Source audit
         run: python3 builder/audit-source.py
       - name: Reachable history audit

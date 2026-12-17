@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 """Read-only local fleet console. No enrollment, credentials or remote commands."""
-import argparse, collections, http.server, json, multiprocessing, pathlib, ssl, subprocess, threading, time, urllib.error, urllib.parse, urllib.request
+import argparse, collections, http.server, json, math, multiprocessing, pathlib, ssl, subprocess, threading, time, urllib.error, urllib.parse, urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parent
 MAX_BODY = 65536
@@ -73,7 +73,31 @@ def fetch(url, method='GET'):
     except urllib.error.HTTPError as e:
         return e.code, b''
 
+def handoff_preflight(row, config):
+    """Advisory only. Schema 1 has no authenticated orchestration or version read."""
+    if row['telemetry'] != 'fresh' or row['transport'] != 'online':
+        return 'unknown', 'A fresh report from a connected worker is required.'
+    if config.get('maintenance') is True:
+        return 'blocked', 'This controller has a maintenance hold on the worker.'
+    if row['desktop'] in ('inactive', 'needs-login', 'display-unavailable'):
+        return 'blocked', 'An active owner session is required for the T3 service.'
+    if row['t3'] in ('stopped', 'failed', 'starting'):
+        return 'blocked', 'The T3 server must be running before a move.'
+    return 'unknown', 'Move support, repository access and provider readiness are unverified.'
+
+
 def peer_row(peer, config, probe=fetch, now=None):
+    row = read_peer(peer, config, probe, now)
+    item = config.get(row['hostname'])
+    item = item if isinstance(item, dict) else {}
+    row['handoff'], row['handoff_detail'] = handoff_preflight(row, item)
+    row['maintenance'] = 'local hold' if item.get('maintenance') is True else 'unknown'
+    # Never accept job counts, titles or claims of readiness from the status broker.
+    row['active_jobs'] = None
+    return row
+
+
+def read_peer(peer, config, probe=fetch, now=None):
     now = time.time() if now is None else now
     host = str(peer.get('DNSName', '')).rstrip('.').lower()
     row = dict(id=peer.get('ID', host), name=peer.get('HostName') or host or 'Unnamed peer',
@@ -95,7 +119,7 @@ def peer_row(peer, config, probe=fetch, now=None):
             raise ValueError('Worker telemetry HTTP ' + str(code))
         data = json.loads(body)
         age = now - float(data['observed_at'])
-        if data.get('schema') != 1 or age < -30 or age > 90:
+        if type(data.get('schema')) is not int or data['schema'] != 1 or not math.isfinite(age) or age < -30 or age >= 90:
             row.update(telemetry='stale', t3='unknown', detail='Worker timestamp is stale or clock differs; states are unknown.')
             return row
         name = data.get('computer_name')
@@ -107,8 +131,13 @@ def peer_row(peer, config, probe=fetch, now=None):
         row['app'] = data.get('app') if data.get('app') in ('running', 'starting', 'stopped', 'failed') else 'unknown'
         row['t3'] = data.get('t3') if data.get('t3') in ('running', 'starting', 'stopped', 'failed') else 'unknown'
         row['worker'] = 'unknown' # Process presence cannot establish authentication or active work.
-        row['resources'] = {k: data.get('resources', {}).get(k) for k in ('memory_available_mib', 'memory_total_mib', 'disk_free_gib', 'disk_total_gib', 'uptime_seconds')}
-        row['updates'] = data.get('updates', 'unknown')
+        resources = data.get('resources')
+        def metric(key):
+            value = resources.get(key) if isinstance(resources, dict) else None
+            return value if type(value) in (int, float) and 0 <= value < 2**53 else None
+        row['resources'] = {k: metric(k) for k in ('memory_available_mib', 'memory_total_mib', 'disk_free_gib', 'disk_total_gib', 'uptime_seconds')}
+        if data.get('updates') == 'approval required; installation disabled':
+            row['updates'] = 'owner approval required'
         row['detail'] = 'Fresh worker report. ChatGPT and T3 authentication and active jobs are not observable.'
         if row['desktop'] == 'needs-login':
             row['detail'] = 'Computer is at its login screen. OS login and encrypted-keyring unlock are still required.'
@@ -121,9 +150,11 @@ def peer_row(peer, config, probe=fetch, now=None):
                 row['detail'] += ' Desktop HTTPS route verified' + ('; sign in is required.' if code == 401 else '.')
             else:
                 row['detail'] += ' Desktop route unavailable (HTTP ' + str(code) + ').'
-    except Exception as e:
-        row.update(telemetry='error', desktop='unknown', app='unknown', t3='unknown', desktop_url=None,
-                   detail=str(e)[:180])
+    except Exception:
+        # Do not echo response contents or URL parsing exceptions into the console.
+        row.update(telemetry='error', desktop='unknown', app='unknown', t3='unknown',
+                   desktop_url=None, resources=None, updates='unknown',
+                   detail='Could not verify the configured worker. Check its HTTPS routes and access.')
     return row
 
 def probe_child(connection, peer, config):
@@ -179,7 +210,10 @@ class Fleet:
         try:
             deadline=time.monotonic()+12
             if self.cached is not None and time.monotonic() - self.checked < 15:
-                return self.cached
+                now = time.time()
+                if (self.cached['observed_at'] - 30 <= now < self.cached['observed_at'] + 90
+                        and all(now < row.get('expires_at', math.inf) for row in self.cached['devices'])):
+                    return self.cached
             result = dict(observed_at=time.time(), source='Local tailscale status --json', devices=[], error=None)
             try:
                 config = json.loads(self.config.read_text()) if self.config.exists() else {}

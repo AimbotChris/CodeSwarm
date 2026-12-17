@@ -111,3 +111,9 @@ are not evidence that those live flows passed.
 The management payload also includes **Home → Computer name** and first-login
 naming. Names survive package upgrades; network addresses stay unchanged. See
 [computer names](COMPUTER-NAMES.md) for visibility and migration details.
+
+Repository checks use APT's strict error mode. A failed refresh stops the
+scheduled command before download even when old lists exist. This does not
+invalidate cached packages or prevent separate manual APT operations. Always
+complete a successful check before approving maintenance. See the repository's
+`docs/CHANNEL-LAB.md` for the disposable rehearsal and release responsibilities.

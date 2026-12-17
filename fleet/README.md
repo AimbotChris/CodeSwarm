@@ -12,3 +12,8 @@ Probe processes enforce total per-peer and aggregate deadlines, including DNS/TL
 
 ChatGPT and the T3 server are separate process reports. Claude Code, OpenCode,
 provider authentication, and work activity are not monitored. See [current status](../docs/STATUS.md).
+
+For a synthetic three-worker preview use `python3 tests/preview_fleet.py` from
+the repository root and open http://127.0.0.1:8766. A peer entry can include
+`"maintenance": true` for a local advisory hold. See [handoff limits and
+pilot checks](../docs/HANDOFF.md). No node is recommended on process data.

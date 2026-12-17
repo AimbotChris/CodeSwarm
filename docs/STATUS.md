@@ -108,3 +108,14 @@ and the protected desktop authentication challenge. All three JavaScript suites,
 working-tree/history source audits and diff whitespace checks passed. The 0.3.1
 Debian management package built successfully. This does not constitute a new ISO
 build or deployment of 0.3.1 to the existing worker.
+
+## Handoff and test channel — 2026-12-17
+
+- [Compatibility, native CLI smoke and pilot gates](HANDOFF.md). The pinned
+  v0.1.4 CLI read a synthetic project from its same-version loopback server.
+  No cross-machine move on this pin. Workers shows known blockers and leaves
+  unobserved activity unknown. No remote job or provider sign-in was tested.
+- [Signed channel rehearsal](CHANNEL-LAB.md). A disposable Debian 13 amd64 VM
+  passed migration, download-only, upgrade, rejection and interrupted-package
+  recovery tests with synthetic worker fixtures. No production channel,
+  live remote reconnect, installed-worker update or physical test.

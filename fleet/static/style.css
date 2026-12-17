@@ -2,3 +2,9 @@
 .brand{display:flex;align-items:center;gap:12px;font-size:20px;font-weight:750;margin-bottom:22px}.brand img{background:#fffaf0;padding:5px;border-radius:7px}.brand small{font-size:12px;color:#ffc25a}button,.connect{border-color:#bf8b32;background:#493515}.summary{border-color:#594b32}:focus-visible{outline-color:#ffc25a}
 
 pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;color:#b4c4bd}
+
+.preflight{margin-top:18px;padding:12px 14px;border-left:3px solid #eabc67;background:#202e24}
+.preflight strong{font-size:14px;color:#f0cf87}
+.preflight p{margin:4px 0 0}
+.card h2,.state{overflow-wrap:anywhere}
+.resource{white-space:pre-line}
