@@ -8,7 +8,7 @@ import sys
 def command(action):
     base = ['/usr/bin/apt-get', '-o', 'APT::Get::AllowUnauthenticated=false', '-o', 'Acquire::AllowInsecureRepositories=false', '-o', 'Acquire::AllowDowngradeToInsecureRepositories=false']
     if action == 'scheduled': return base + ['--yes', '--download-only', '--no-remove', 'upgrade']
-    if action == 'check': return base + ['update']
+    if action == 'check': return base + ['--error-on=any', 'update']
     if action == 'download': return base + ['--download-only', '--no-remove', 'upgrade']
     if action == 'install': return base + ['--no-remove', 'upgrade']
     raise ValueError('Unknown maintenance action')

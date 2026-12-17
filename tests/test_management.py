@@ -65,6 +65,7 @@ class PackageTests(unittest.TestCase):
         for value in ('1\nDepends: evil','../../tmp','-1','1;rm'):
             with self.assertRaises(ValueError): package['stage'](Path('/unused'), value)
     def test_downloads_never_install_or_remove(self):
+        self.assertIn('--error-on=any',update['command']('check'))
         args=update['command']('scheduled')
         self.assertIn('--download-only',args); self.assertIn('--no-remove',args)
         self.assertIn('APT::Get::AllowUnauthenticated=false',args)

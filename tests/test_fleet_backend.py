@@ -28,6 +28,44 @@ class FleetTests(unittest.TestCase):
   self.status['t3']='running';r=self.row();self.assertEqual(r['t3'],'running');self.assertEqual(r['worker'],'unknown');self.assertEqual(r['app'],'running')
   self.status['t3']='signed-in';self.assertEqual(self.row()['t3'],'unknown')
   self.status['t3']='running';self.status['observed_at']=100;self.assertEqual(self.row()['t3'],'unknown')
+ def test_process_and_unscoped_claims_cannot_authorize_handoff(self):
+  self.status.update(t3='running',worker='ready',handoff='ready',active_jobs=0,
+                     task='private-text',updates='private-text',resources={'disk_free_gib':'private-text'})
+  row=self.row()
+  self.assertEqual(row['handoff'],'unknown')
+  self.assertIsNone(row['active_jobs'])
+  self.assertNotIn('private-text',json.dumps(row))
+  self.assertNotIn('ready',json.dumps(row))
+ def test_known_blockers_and_maintenance(self):
+  for desktop,t3 in [('needs-login','unknown'),('inactive','unknown'),('active','failed'),
+                     ('active','stopped'),('active','starting'),('display-unavailable','running')]:
+   self.status.update(desktop=desktop,t3=t3)
+   self.assertEqual(self.row()['handoff'],'blocked')
+  self.status.update(desktop='active',t3='running')
+  self.config['mini.example.ts.net']['maintenance']=True
+  self.assertEqual(self.row()['handoff'],'blocked')
+  self.assertEqual(self.row()['maintenance'],'local hold')
+  self.peer['Online']=False
+  self.assertEqual(self.row()['handoff'],'unknown')
+ def test_stale_or_malformed_cannot_keep_blocker_or_link(self):
+  for observed in (910,1031,'NaN','private-text'):
+   self.status.update(observed_at=observed,t3='stopped')
+   row=self.row()
+   self.assertEqual(row['handoff'],'unknown')
+   self.assertIsNone(row['desktop_url'])
+   self.assertNotIn('private-text',json.dumps(row))
+ def test_cache_does_not_extend_a_nearly_expired_report(self):
+  fleet=m.Fleet(pathlib.Path('/unused'))
+  self.status.update(t3='stopped',observed_at=911)
+  fleet.cached=dict(observed_at=1000,devices=[self.row()])
+  fleet.checked=time.monotonic()
+  with patch.object(m.time,'time',return_value=1001),patch.object(m,'tailscale_status',return_value=({},None)):
+   self.assertEqual(fleet.snapshot()['devices'],[])
+ def test_denied_status_leaves_jobs_unknown(self):
+  row=m.peer_row(self.peer,self.config,lambda *_:(403,b'private-text'),1000)
+  self.assertEqual(row['handoff'],'unknown')
+  self.assertIsNone(row['active_jobs'])
+  self.assertNotIn('private-text',json.dumps(row))
  def test_network_failure(self):
   def fail(*args):raise TimeoutError('Worker timed out')
   r=m.peer_row(self.peer,self.config,fail,1000);self.assertEqual(r['telemetry'],'error');self.assertEqual(r['app'],'unknown')

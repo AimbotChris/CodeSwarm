@@ -13,8 +13,11 @@ function render(){
   for(const d of rows){
     const card=element('article','','card');card.append(element('h2',d.name),element('p',d.hostname+' · '+d.os,'host'));
     const states=element('div','','states');
-    for(const [label,value] of [['Transport',d.transport],['Desktop',d.desktop],['ChatGPT',d.app],['T3',d.t3||'unknown'],['Work / sign-in',d.worker]]){const e=element('div',value,'state');e.prepend(element('span',label));states.append(e);}
-    card.append(states);
+    for(const [label,value] of [['Transport',d.transport],['Desktop',d.desktop],['ChatGPT',d.app],['T3 process',d.t3||'unknown'],['Active jobs',d.active_jobs??'unknown'],['Maintenance',d.maintenance||'unknown']]){const e=element('div',value,'state');e.prepend(element('span',label));states.append(e);}
+    const preflight=element('div','','preflight');
+    preflight.append(element('strong','Handoff · '+(d.handoff||'unknown')),
+                     element('p',d.handoff_detail||'No verified destination.','detail'));
+    card.append(preflight,states);
     if(d.resources){const r=d.resources;const p=element('p','RAM available: '+numeric(r.memory_available_mib,' MiB')+' / '+numeric(r.memory_total_mib,' MiB')+'\nDisk free: '+numeric(r.disk_free_gib,' GiB')+' / '+numeric(r.disk_total_gib,' GiB'),'resource');if(typeof r.disk_free_gib==='number'&&r.disk_free_gib<5)p.classList.add('warning');card.append(p);}
     card.append(element('p','Telemetry: '+d.telemetry+' · Updates: '+(d.updates||'unknown'),'resource'),element('p',d.detail,'detail'));
     if(d.desktop_url){const a=element('a','Open desktop ↗','connect');a.href=d.desktop_url;a.target='_blank';a.rel='noopener noreferrer';a.setAttribute('data-expires',String(Math.min(d.expires_at,data.observed_at+90)));a.setAttribute('aria-label','Open desktop for '+d.name);card.append(a);}else{card.append(element('p','Desktop link unavailable','warning'));}

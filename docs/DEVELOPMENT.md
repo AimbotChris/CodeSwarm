@@ -94,3 +94,9 @@ package staging, and maintenance boundaries. `scripts/configure-management.py`
 runs last and shares its payload generator with `packaging/build-deb.py`.
 The package is built on Debian without running the live-image configuration.
 See [UPDATES.md](UPDATES.md) for migration and signed repository generation.
+
+## Handoff and signed channel labs
+
+See [native T3 smoke and synthetic Workers preview](HANDOFF.md) and
+[disposable APT rehearsal](CHANNEL-LAB.md). The latter is deliberately outside
+unit discovery and must only run inside a fresh, snapshotted lab VM.
