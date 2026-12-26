@@ -27,7 +27,7 @@ This opens a guided 5-step web studio at `http://127.0.0.1:8767` to inspect your
 machine, pick tools & Agent Mode, bake per-box revocable credentials into an
 Enrollment Bundle v2 (`REVOKE.md` included), and review the effective install policy.
 
-Choose the **destination processor** in Step 1. A Mac with Apple Silicon can build
+Choose the **Target processor** in Step 1. A Mac with Apple Silicon can build
 an amd64 installer for an Intel or AMD PC. Debian supports ARM64, but CodeSwarm
 does not yet ship an ARM64 kernel, boot image or pinned toolchain. Studio blocks
 that combination before creating credentials.
@@ -80,7 +80,8 @@ library. Live discovery requires an installed, connected Tailscale client;
 without it, the console shows setup guidance. This command does not install the OS.
 
 For development dependencies and tests, see [development setup](docs/DEVELOPMENT.md).
-Agents should start with [AGENTS.md](AGENTS.md).
+Agents should start with [AGENTS.md](AGENTS.md). All interfaces follow the
+[CodeSwarm design language](DESIGN.md).
 
 ## Build or use the OS
 

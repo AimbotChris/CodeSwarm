@@ -123,7 +123,7 @@ class Home:
         self.page = ''
         self.name = tk.StringVar(value='Your computer')
         self.notice = tk.StringVar()
-        root.title('Code Swarm OS')
+        root.title('CodeSwarm OS')
         root.geometry('860x690')
         root.minsize(700, 620)
         apply_theme(root)
@@ -139,7 +139,7 @@ class Home:
             root.iconphoto(True, self.logo)
         except tk.TclError:
             pass
-        ttk.Label(header, text='Code Swarm', font=('DejaVu Sans', 16, 'bold')).pack(side='left')
+        ttk.Label(header, text='CodeSwarm', font=('DejaVu Sans', 16, 'bold')).pack(side='left')
         self.nav = []
         for name in ('Home', 'Settings', 'Help'):
             button = ttk.Button(header, text=name, width=7, command=lambda p=name: self.show(p))
@@ -161,7 +161,7 @@ class Home:
         root.bind_all('<FocusIn>', self.reveal_focus, add='+')
         ttk.Label(shell, textvariable=self.notice, style='Muted.TLabel', wraplength=630).pack(anchor='w', pady=(8, 0))
         footer = ttk.Frame(shell); footer.pack(side='bottom', fill='x', pady=(12, 0))
-        ttk.Label(footer, text='Code Swarm OS · Built on Debian', style='Muted.TLabel').pack(side='left')
+        ttk.Label(footer, text='CodeSwarm OS · Built on Debian', style='Muted.TLabel').pack(side='left')
         ttk.Button(footer, text='Log out', command=lambda: self.launch(['openbox', '--exit'])).pack(side='right')
         content.pack(fill='both', expand=True)
         root.bind('<Map>', self.mapped)
@@ -238,6 +238,9 @@ class Home:
 
     def show(self, page):
         self.page = page
+        parent = {'Setup': 'Home', 'Remote': 'Settings'}.get(page, page)
+        for button in self.nav:
+            button.configure(style='Selected.TButton' if button.cget('text') == parent else 'TButton')
         self.canvas.yview_moveto(0)
         for widget in self.body.winfo_children(): widget.destroy()
         self.notice.set('')
@@ -276,7 +279,7 @@ class Home:
             ttk.Label(self.body, text='A running service does not confirm account sign-in or active work.', style='Muted.TLabel', wraplength=620).pack(anchor='w', pady=6)
         elif page == 'Settings':
             self.heading('Settings', 'Manage this computer and choose how you connect.')
-            for text, name in [('Wi-Fi and Ethernet', 'code-swarm-network'), ('Computer name', 'code-swarm-name'), ('Tools and startup', 'code-swarm-workflow'), ('Agent Mode (unattended & firewall)', 'code-swarm-agent-mode'), ('Check and install updates', 'code-swarm-updates')]:
+            for text, name in [('Wi-Fi and Ethernet', 'code-swarm-network'), ('Computer name', 'code-swarm-name'), ('Tools and startup', 'code-swarm-workflow'), ('Agent Mode', 'code-swarm-agent-mode'), ('Check and install updates', 'code-swarm-updates')]:
                 self.button(text, lambda n=name: self.tool(n))
             self.button('Open Settings in browser', self.open_settings_web)
             self.button('Remote access', lambda: self.show('Remote'))
@@ -287,7 +290,7 @@ class Home:
             self.button('Connect Tailscale', lambda: self.tool('code-swarm-connect'), True)
             self.button('Private desktop setup', lambda: self.tool('code-swarm-desktop-setup'))
             if shutil.which('t3') or self.preview:
-                self.button('Pair T3 Code', lambda: self.launch(['xterm', '-hold', '-T', 'Code Swarm — pair T3', '-e', '/usr/local/bin/code-swarm-t3-pair']))
+                self.button('Pair T3 Code', lambda: self.launch(['xterm', '-hold', '-T', 'CodeSwarm — pair T3', '-e', '/usr/local/bin/code-swarm-t3-pair']))
             self.button('Open Workers management', self.fleet)
         else:
             self.heading('Help and recovery', 'Open diagnostics or manage a stopped tool. These actions do not sign you in.')
@@ -341,7 +344,7 @@ class Home:
         self.show('Setup')
 
     def logs(self):
-        self.launch(['xterm', '-hold', '-T', 'Code Swarm — startup logs', '-e', 'journalctl', '--user', '-u', 'code-swarm-t3', '-u', 'codex-desktop', '-n', '80', '--no-pager'])
+        self.launch(['xterm', '-hold', '-T', 'CodeSwarm — startup logs', '-e', 'journalctl', '--user', '-u', 'code-swarm-t3', '-u', 'codex-desktop', '-n', '80', '--no-pager'])
 
     def show_recovery(self):
         self.page = 'Recovery'

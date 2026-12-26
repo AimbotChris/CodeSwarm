@@ -304,10 +304,16 @@ class SettingsState:
 
 def make_handler(state, port):
     sroot = static_root()
+    brand = sroot.parent / 'brand'
+    if not brand.is_dir():
+        brand = Path(__file__).resolve().parents[1] / 'brand'
     assets = {
         '/': ('text/html', (sroot / 'index.html').read_bytes()),
         '/app.js': ('text/javascript', (sroot / 'app.js').read_bytes()),
         '/style.css': ('text/css', (sroot / 'style.css').read_bytes()),
+        '/ui.css': ('text/css', (brand / 'ui.css').read_bytes()),
+        '/lockup.svg': ('image/svg+xml', (brand / 'lockup.svg').read_bytes()),
+        '/code-swarm-mark-dark.svg': ('image/svg+xml', (brand / 'code-swarm-mark-dark.svg').read_bytes()),
     }
 
     def valid_host(host):

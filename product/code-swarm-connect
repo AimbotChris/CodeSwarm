@@ -19,7 +19,7 @@ class Setup:
  def __init__(self,root):
   self.root=root;self.process=None;self.events=queue.Queue();self.url=None;self.copied_url=None;self.link_deadline=0;self.qr_image=None
   self.closing=False;self.running=False;self.connected=False;self.started=False;self.attempt=0;self.waiting_admin=False
-  root.title('Connect Tailscale — Code Swarm OS');root.geometry('800x760');root.minsize(700,620)
+  root.title('Connect Tailscale — CodeSwarm OS');root.geometry('800x760');root.minsize(700,620)
   from codeswarm_identity import read_name
   from codeswarm_ui import apply_theme, scroll_frame
   apply_theme(root)

@@ -4,7 +4,8 @@ CodeSwarm is an early prototype. Small changes with a clear purpose and reproduc
 checks are easiest to review. For larger changes, open an issue to explain the
 problem and proposed behavior first.
 
-1. Follow [development setup](docs/DEVELOPMENT.md).
+1. Follow [development setup](docs/DEVELOPMENT.md). For UI work, read the
+   [design language](DESIGN.md) first and complete the [UI review](docs/DEVELOPMENT.md#ui-review).
 2. Make a focused change and add regression coverage for meaningful behavior changes.
 3. Run the relevant tests, source audit, and `git diff --check`.
 4. Explain what changed, how you tested it, and what remains unverified in your PR.

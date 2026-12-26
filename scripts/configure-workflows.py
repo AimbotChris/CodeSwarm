@@ -48,7 +48,7 @@ def configure(source, root):
     ''')
     write_workflow('usr/share/applications/code-swarm-workflows.desktop', '''[Desktop Entry]
     Type=Application
-    Name=Code Swarm Workflows
+    Name=CodeSwarm Workflows
     Comment=Open coding tools, sign in, and choose your startup workflow
     Exec=/usr/local/bin/code-swarm-workflow
     Terminal=false

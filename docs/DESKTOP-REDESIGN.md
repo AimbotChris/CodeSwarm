@@ -23,8 +23,8 @@ fresh reconciler report and connected Tailscale; stale or unrelated URLs are hid
 
 ## Visual direction
 
-Preserve the approved minimal T3-inspired dark native world, large clear controls,
-existing bee mark, keyboard focus, and DejaVu fonts. Python/Tk remains the desktop
+Follow [DESIGN.md](../DESIGN.md) for the website palette and bracket bee.
+Preserve large controls, keyboard focus and native DejaVu fonts. Python/Tk remains the desktop
 foundation. The private desktop setup dialog scrolls on small displays and includes
 an explicit Copy desktop link button. No new browser runtime is added to Home.
 

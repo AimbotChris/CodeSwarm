@@ -12,7 +12,7 @@ from tkinter import ttk
 
 
 def main():
-    root = tk.Tk(); root.title('Private desktop — Code Swarm OS'); root.geometry('720x660')
+    root = tk.Tk(); root.title('Private desktop — CodeSwarm OS'); root.geometry('720x660')
     from codeswarm_identity import read_name
     from codeswarm_ui import apply_theme, scroll_frame
     apply_theme(root)

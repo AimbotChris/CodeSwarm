@@ -1,13 +1,18 @@
-# CodeSwarm mark
+# CodeSwarm identity
 
-Project artwork in SVG and PNG formats. This repository does not include vendor
-logos or claim endorsement by any bundled tool provider.
+Use [DESIGN.md](../DESIGN.md) for the shared language and [ui.css](ui.css)
+for web controls. The app serves these files locally without remote fonts.
 
-## Background variants
+- [lockup.svg](lockup.svg) combines the website bracket bee and the CodeSwarm
+  wordmark set in Poppins Bold at −0.035em tracking. The letters are outlines.
+  See [font credits](../THIRD-PARTY.md) and [OFL-Poppins.txt](OFL-Poppins.txt).
+- [code-swarm-mark-dark.svg](code-swarm-mark-dark.svg) is the website's dark
+  v2 bee for favicons and system artwork. The transparent 64 × 54 PNG serves
+  Tk, Plymouth, LightDM and GRUB. Preserve its bounds and aspect ratio.
+- The original light-background artwork remains available as
+  `code-swarm-mark.svg` and `code-swarm-mark.png`. Use the dark artwork on
+  app surfaces without a white tile.
 
-- `code-swarm-mark.svg` / `.png`: original amber and charcoal for light surfaces.
-- `code-swarm-mark-dark.svg` / `.png`: amber and off-white (`#eeeeee`) for dark surfaces.
-
-Both preserve identical geometry and transparent backgrounds. The native dark
-Home uses the dark variant; its PNG is 64×54, matching the original asset.
-Render from the vector using `rsvg-convert -w 64 -h 54 -o code-swarm-mark-dark.png code-swarm-mark-dark.svg`.
+When changing the mark, update the lockup and render the dark PNG at 64 × 54
+from the SVG. Review native output at half size and keep source assets in
+`builder/source-files.txt`. Project artwork implies no provider endorsement.

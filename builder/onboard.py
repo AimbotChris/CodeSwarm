@@ -484,6 +484,9 @@ def make_handler(port, csrf_token, jobs):
         '/': ('text/html', (UI_DIR / 'index.html').read_bytes()),
         '/app.js': ('text/javascript', (UI_DIR / 'app.js').read_bytes()),
         '/style.css': ('text/css', (UI_DIR / 'style.css').read_bytes()),
+        '/ui.css': ('text/css', (ROOT / 'brand' / 'ui.css').read_bytes()),
+        '/lockup.svg': ('image/svg+xml', (ROOT / 'brand' / 'lockup.svg').read_bytes()),
+        '/code-swarm-mark-dark.svg': ('image/svg+xml', (ROOT / 'brand' / 'code-swarm-mark-dark.svg').read_bytes()),
     }
 
     class Handler(http.server.BaseHTTPRequestHandler):

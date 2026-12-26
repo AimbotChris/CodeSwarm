@@ -1,12 +1,19 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Workers · Code Swarm OS</title><link rel="icon" href="/brand.svg"><link rel="stylesheet" href="/style.css"><script defer src="/state.js"></script><script defer src="/app.js"></script></head>
-<body><a class="skip" href="#workers">Skip to workers</a><main>
-<header><div><div class="brand"><img src="/brand.svg" width="54" height="45" alt=""><span>Code Swarm <small>OS</small></span></div><h1>Your workers</h1><p>Check connectivity and handoff requirements before leaving this computer.</p></div><button id="refresh">Refresh status</button></header>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CodeSwarm Workers</title><link rel="icon" href="code-swarm-mark-dark.svg">
+  <link rel="stylesheet" href="ui.css">
+  <link rel="stylesheet" href="/style.css"><script defer src="/state.js"></script><script defer src="/app.js"></script></head>
+<body><a class="skip" href="#workers">Skip to workers</a><main class="shell">
+<header class="masthead">
+  <div class="brand"><img src="lockup.svg" alt="CodeSwarm"><span>Workers</span></div>
+  <button id="refresh">Refresh status</button>
+</header>
+<h1>Your workers</h1>
+<p>Check connectivity and handoff requirements before leaving this computer.</p>
 <section class="summary" aria-label="Fleet overview"><div><strong id="total">—</strong><span>tailnet devices</span></div><div><strong id="online">—</strong><span>connected to Tailscale</span></div><div><strong id="ready">—</strong><span>desktop links verified</span></div></section>
-<div class="controls"><label for="filter">Find a device<input type="search" id="filter" placeholder="Name, hostname or system"></label><p id="status" role="status" aria-live="polite">Reading local Tailscale status…</p></div>
+<div class="controls"><label for="filter">Find a worker<input type="search" id="filter" placeholder="Name, hostname or system"></label><p id="status" role="status" aria-live="polite">Reading local Tailscale status…</p></div>
 <p id="error" class="error" role="alert" hidden></p>
 <section id="workers" class="cards" aria-label="Workers" aria-busy="true"></section>
-<section id="empty" class="empty" hidden><h2>No devices to show</h2><p id="empty-detail">Connect this computer to your tailnet, then refresh.</p></section>
+<section id="empty" class="empty" hidden><h2>No workers to show</h2><p id="empty-detail">Connect this computer to your tailnet, then refresh.</p></section>
 <details id="troubleshooting" hidden><summary>Troubleshooting details</summary><pre id="technical-detail"></pre></details>
 <details><summary>How to check a native T3 move</summary>
 <p>The image pins T3 v0.1.4, which lacks the cross-machine move. Installed versions can differ. This console cannot verify a move or tell you to close your laptop.</p>

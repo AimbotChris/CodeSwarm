@@ -35,7 +35,7 @@ function renderDestination() {
   const note = $('target-note');
   note.dataset.state = ready ? 'supported' : (arch ? 'blocked' : '');
   if (arch === 'arm64') {
-    note.textContent = 'Debian supports ARM64. CodeSwarm’s installer and bundled tools currently require an Intel or AMD processor. An amd64 ISO won’t boot on this destination.';
+    note.textContent = 'Debian supports ARM64. CodeSwarm’s installer and bundled tools currently require an Intel or AMD processor. An amd64 ISO won’t boot on this target computer.';
   } else if (ready) {
     note.textContent = 'Output · Debian 13 amd64 for a 64-bit Intel or AMD PC. Apple Silicon Macs build this image through emulation.';
   } else {
@@ -43,13 +43,13 @@ function renderDestination() {
   }
   $('destination-next').disabled = !ready;
   $('destination-summary').hidden = currentStep === 1;
-  $('destination-label').textContent = 'Destination · ' + destinationLabel();
+  $('destination-label').textContent = 'Target computer · ' + destinationLabel();
   $('assemble-btn').disabled = !ready || assembling;
   const canBuild = ready && inspectData?.host?.can_mac_build;
   for (const id of ['btn-build-clean', 'btn-personalize']) {
     const assembled = id === 'btn-build-clean' ? lastResult?.recipe_path : lastResult?.bundle_path;
     $(id).disabled = !canBuild || !assembled;
-    $(id).title = !canBuild ? 'Requires a supported destination and a Mac with Lima and QEMU' :
+    $(id).title = !canBuild ? 'Requires a supported target computer and a Mac with Lima and QEMU' :
       !assembled ? 'Assemble your selection in Step 4 first' : '';
   }
   renderFlashCommand();
@@ -60,7 +60,7 @@ function invalidateDestination() {
   lastResult = null;
   $('job-status').textContent = 'Idle';
   $('job-status').className = 'pill';
-  $('job-console').textContent = 'Assemble the recipe for this destination in Step 4.';
+  $('job-console').textContent = 'Assemble the recipe for this target computer in Step 4.';
   $('bundle-result').hidden = true;
   toast('');
   $('personalize-confirm').value = '';
@@ -96,16 +96,25 @@ function goStep(step) {
   currentStep = step;
   document.querySelectorAll('.step').forEach(btn => {
     const n = Number(btn.dataset.step);
-    btn.classList.toggle('active', n === step);
-    btn.classList.toggle('done', n < step);
+    if (n === step) btn.setAttribute('aria-current', 'step');
+    else btn.removeAttribute('aria-current');
   });
   document.querySelectorAll('.panel').forEach(panel => {
     panel.hidden = Number(panel.dataset.panel) !== step;
   });
-  if (step === 1 && !destinationReady()) $('target-arch').focus();
+  const blocked = step === 1 && !destinationReady();
   if (step === 4) renderPlan();
   renderDestination();
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  if (blocked) {
+    $('target-arch').focus();
+    return;
+  }
+  const title = document.querySelector('.panel:not([hidden]) h1');
+  window.scrollTo({ top: 0 });
+  if (title) {
+    title.tabIndex = -1;
+    title.focus();
+  }
 }
 
 function selectedTools() {
@@ -165,7 +174,7 @@ function renderPlan() {
   const p = gatherPayload();
   const sysDl = $('plan-system');
   sysDl.replaceChildren();
-  addSummaryRow(sysDl, 'Destination', destinationLabel());
+  addSummaryRow(sysDl, 'Target computer', destinationLabel());
   addSummaryRow(sysDl, 'Image', 'Debian 13 amd64');
   addSummaryRow(sysDl, 'Computer name', p.computer_name || '(set after install)');
   addSummaryRow(sysDl, 'Hostname', p.hostname || '(auto-generated)');
@@ -179,7 +188,7 @@ function renderPlan() {
 
   const itemDl = $('plan-items');
   itemDl.replaceChildren();
-  addSummaryRow(itemDl, 'SSH host key', p.generate_ssh_host_key ? 'Fresh per-box ed25519' : 'Default install');
+  addSummaryRow(itemDl, 'SSH host key', p.generate_ssh_host_key ? 'Unique ed25519 key' : 'Default install');
   addSummaryRow(itemDl, 'Owner SSH keys', p.authorized_keys.length ? `${p.authorized_keys.length} public key(s)` : 'Skipped');
   addSummaryRow(itemDl, 'Web Settings & Desktop', p.web_password ? 'Hashed web.htpasswd (live on boot)' : 'Set up later');
   addSummaryRow(itemDl, 'Wi-Fi', p.wifi_ssid ? `SSID "${p.wifi_ssid}" (hidden passphrase)` : 'Ethernet / later');
@@ -187,7 +196,7 @@ function renderPlan() {
   addSummaryRow(itemDl, 'Claude Code', p.claude_token ? (p.claude_kind === 'oauth' ? 'Baked setup-token' : 'Baked API key') : 'Sign in later');
   addSummaryRow(itemDl, 'Codex CLI', p.codex_auth_json ? 'Throwaway device-auth mint' : (p.openai_api_key ? 'Baked OpenAI API key' : 'Sign in later'));
   addSummaryRow(itemDl, 'OpenCode', p.opencode_auth_json ? 'Baked provider auth JSON' : 'Sign in later');
-  addSummaryRow(itemDl, 'GitHub', p.generate_github_key ? ('Per-box ed25519' + (p.add_github_key ? ' + gh ssh-key add' : '')) : 'Skipped');
+  addSummaryRow(itemDl, 'GitHub', p.generate_github_key ? ('Unique ed25519 key' + (p.add_github_key ? ' + gh ssh-key add' : '')) : 'Skipped');
   if (p.github_pat) addSummaryRow(itemDl, 'GitHub PAT', 'Baked fine-grained PAT');
 }
 
@@ -211,7 +220,7 @@ function renderFlashCommand() {
   $('copy-flash-cmd').disabled = !iso;
   $('flash-cmd-preview').textContent = iso
     ? "python3 builder/mac.py flash-usb --iso '" + iso.replaceAll("'", "'\\''") + "'"
-    : 'The flash command appears after a successful build for this destination.';
+    : 'The flash command appears after a successful build for this target computer.';
 }
 
 function renderPreflight(data) {
@@ -219,15 +228,15 @@ function renderPreflight(data) {
   box.replaceChildren();
   const h = data.host || {};
   const pills = [
-    [`${h.system || 'Host'} ${h.machine || ''}`, true],
-    [h.ram_gib ? `${h.ram_gib} GiB RAM` : 'RAM unknown', !h.ram_gib || h.ram_gib >= 8],
-    [h.disk_free_gib ? `${h.disk_free_gib} GiB free` : 'Disk unknown', !h.disk_free_gib || h.disk_free_gib >= 45],
+    [`${h.system || 'Host'} ${h.machine || ''}`, null],
+    [h.ram_gib ? `${h.ram_gib} GiB RAM` : 'RAM unknown', h.ram_gib ? h.ram_gib >= 8 : null],
+    [h.disk_free_gib ? `${h.disk_free_gib} GiB free` : 'Disk unknown', h.disk_free_gib ? h.disk_free_gib >= 45 : null],
     [h.can_mac_build ? 'Lima + QEMU ready' : 'VM tools missing', h.can_mac_build],
-    [data.gh_authed ? 'gh signed in' : 'gh optional', data.gh_authed],
+    [data.gh_authed ? 'gh signed in' : 'gh optional', data.gh_authed || null],
   ];
   for (const [label, ok] of pills) {
     const s = document.createElement('span');
-    s.className = 'pill ' + (ok ? 'ok' : 'warn');
+    s.className = ok == null ? 'pill' : ok ? 'pill ok' : 'pill warn';
     s.textContent = label;
     box.append(s);
   }
