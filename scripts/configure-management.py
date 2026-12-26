@@ -227,7 +227,11 @@ Exec=/usr/local/bin/code-swarm-desktop-setup
 Categories=Settings;Network;
 Terminal=false
 ''')
-    for name in ('server.py', 'index.html', 'offline-inventory.html', 'static/app.js', 'static/state.js', 'static/index.html', 'static/style.css'):
+    put('usr/local/bin/code-swarm-mcp', (source / 'product/code-swarm-mcp').read_text(), 0o755)
+    put('usr/share/code-swarm/FLEET-MCP.md', (source / 'docs/FLEET-MCP.md').read_text())
+    for name in ('SKILL.md', 'agents/openai.yaml'):
+        put('usr/share/code-swarm/skills/codeswarm/' + name, (source / 'skills/codeswarm' / name).read_text())
+    for name in ('__init__.py', 'worker.py', 'contract.py', 'mcp.py', 'server.py', 'index.html', 'offline-inventory.html', 'static/app.js', 'static/state.js', 'static/index.html', 'static/style.css'):
         put('usr/share/code-swarm/fleet/' + name, (source / 'fleet' / name).read_text())
     put('usr/share/code-swarm/COMPUTER-NAMES.md', (source / 'docs/COMPUTER-NAMES.md').read_text())
     put('usr/share/code-swarm/UPDATES.md', (source / 'docs/UPDATES.md').read_text())

@@ -14,6 +14,13 @@ qualification. An earlier private T3 image and the management package have been
 exercised on a user VM; that is not a validated public image release.
 See [validation status](docs/STATUS.md) for what has actually been tested.
 
+## Coordinate computers from your agent
+
+[Install the CodeSwarm fleet MCP and companion skill](docs/FLEET-MCP.md).
+Compare worker capacity, dispatch new T3 tasks into separate worktrees, collect
+results, inspect isolated screens and request maintenance. Worker control is
+off until the owner grants it. The browser console remains read-only.
+
 ## Make your own ISO
 
 ### Option 1: One-click CodeSwarm Studio (recommended)

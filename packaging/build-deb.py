@@ -23,7 +23,7 @@ def stage(destination, version):
 Version: {version}
 Architecture: all
 Maintainer: CodeSwarm maintainers
-Depends: network-manager, network-manager-gnome, wpasupplicant, iw, rfkill, pciutils, usbutils, python3, python3-tk, python3-apt, python3-qrcode, xterm, pkexec, polkitd, tailscale, nginx-light, apache2-utils, tigervnc-scraping-server, tigervnc-tools, novnc, websockify, sudo, nftables, unattended-upgrades
+Depends: dbus-user-session, network-manager, network-manager-gnome, wpasupplicant, iw, rfkill, pciutils, usbutils, python3, python3-tk, python3-apt, python3-qrcode, xterm, pkexec, polkitd, tailscale, nginx-light, apache2-utils, tigervnc-scraping-server, tigervnc-tools, novnc, websockify, sudo, nftables, unattended-upgrades
 Recommends: xvfb, xauth, xdotool, scrot
 Section: admin
 Priority: optional
