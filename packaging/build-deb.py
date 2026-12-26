@@ -14,17 +14,17 @@ def stage(destination, version):
     if not re.fullmatch(r'[0-9][A-Za-z0-9.+~]*', version):
         raise ValueError('Use a Debian package version beginning with a digit.')
     runpy.run_path(str(SOURCE / 'scripts/configure-management.py'))['payload'](SOURCE, destination)
-    for name in ('code-swarm-connect', 'code-swarm-home', 'code-swarm-updates', 'code-swarm-inventory', 'code-swarm-status-broker'):
+    for name in ('code-swarm-connect', 'code-swarm-home', 'code-swarm-inventory', 'code-swarm-status-broker'):
         target = destination / 'usr/local/bin' / name
         shutil.copyfile(SOURCE / 'product' / name, target); target.chmod(0o755)
-    target = destination / 'usr/local/libexec/code-swarm-update-helper'
-    shutil.copyfile(SOURCE / 'product/code-swarm-update-helper', target); target.chmod(0o755)
+    shutil.copyfile(SOURCE / 'LICENSE', destination / 'usr/share/code-swarm/LICENSE')
     control = destination / 'DEBIAN'; control.mkdir()
     (control / 'control').write_text(f'''Package: code-swarm-management
 Version: {version}
 Architecture: all
 Maintainer: CodeSwarm maintainers
-Depends: python3, python3-tk, python3-apt, python3-qrcode, xterm, pkexec, polkitd, tailscale, nginx-light, apache2-utils, tigervnc-scraping-server, tigervnc-tools, novnc, websockify
+Depends: network-manager, network-manager-gnome, wpasupplicant, iw, rfkill, pciutils, usbutils, python3, python3-tk, python3-apt, python3-qrcode, xterm, pkexec, polkitd, tailscale, nginx-light, apache2-utils, tigervnc-scraping-server, tigervnc-tools, novnc, websockify, sudo, nftables, unattended-upgrades
+Recommends: xvfb, xauth, xdotool, scrot
 Section: admin
 Priority: optional
 Description: CodeSwarm private desktop and owner-controlled updates
@@ -72,7 +72,6 @@ if [ "$1" = remove ]; then
 fi
 ''')
     for name in ('preinst', 'postinst', 'prerm'): (control / name).chmod(0o755)
-    shutil.copyfile(SOURCE / 'LICENSE', destination / 'usr/share/code-swarm/LICENSE')
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

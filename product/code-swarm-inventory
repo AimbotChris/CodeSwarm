@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 """Read-only package coverage; no installation or project dependency mutation."""
-import apt,json,shutil,subprocess,pathlib
+import json,shutil,subprocess,pathlib
 APPROVED={'deb.debian.org','security.debian.org','persistent.oaistatic.com','pkgs.tailscale.com'}
 def covered(pkg,c):
  if not c:return False
@@ -10,8 +10,11 @@ def covered(pkg,c):
   if o.site=='persistent.oaistatic.com' and pkg=='chatgpt':return True
   if o.site=='pkgs.tailscale.com' and pkg in {'tailscale','tailscale-archive-keyring'}:return True
  return False
-def inventory():
- cache=apt.Cache();held=set(subprocess.check_output(['apt-mark','showhold'],text=True).split());rows=[]
+def inventory(cache=None):
+ if cache is None:
+  import apt
+  cache=apt.Cache()
+ held=set(subprocess.check_output(['apt-mark','showhold'],text=True).split());rows=[]
  for p in cache:
   if not p.is_installed:continue
   c=p.candidate;ok=covered(p.name,c)

@@ -6,7 +6,9 @@ from tkinter import ttk
 
 
 def main():
-    root=tk.Tk(); root.title('Updates — Code Swarm OS'); root.geometry('640x360')
+    root=tk.Tk(); root.title('Updates — Code Swarm OS'); root.geometry('680x480')
+    from codeswarm_ui import apply_theme
+    apply_theme(root)
     frame=ttk.Frame(root,padding=24); frame.pack(fill='both',expand=True)
     ttk.Label(frame,text='Update this computer',font=('DejaVu Sans',20,'bold')).pack(anchor='w')
     ttk.Label(frame,text='Debian and configured signed repositories supply updates. CodeSwarm updates require the release channel to be installed once. Your projects and account data stay on this computer.',wraplength=570,padding=(0,12)).pack(anchor='w')

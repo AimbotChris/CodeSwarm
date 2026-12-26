@@ -6,12 +6,14 @@ if ! command -v python3 >/dev/null; then
  exit 1
 fi
 echo 'CodeSwarm: build a Debian amd64 installer in a dedicated Linux VM.'
-echo '1) Check prerequisites  2) Build clean ISO  3) Create private enrollment ISO  4) Exit'
-read -r -p 'Choose 1–4: ' choice
+echo '1) Open CodeSwarm Studio (guided web onboarding UI)'
+echo '2) Check prerequisites  3) Build clean ISO  4) Create private enrollment ISO  5) Exit'
+read -r -p 'Choose 1–5: ' choice
 case "$choice" in
- 1) python3 builder/mac.py doctor;;
- 2) python3 builder/mac.py build;;
- 3) python3 builder/mac.py personalize;;
+ 1) python3 builder/onboard.py;;
+ 2) python3 builder/mac.py doctor;;
+ 3) python3 builder/mac.py build;;
+ 4) python3 builder/mac.py personalize;;
  *) exit 0;;
 esac
 read -r -p 'Press Enter to close.' unused

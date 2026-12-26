@@ -10,13 +10,20 @@ fi
 mkdir -p "$HOME/.local/state/code-swarm"
 systemctl --user import-environment DISPLAY XAUTHORITY DBUS_SESSION_BUS_ADDRESS XDG_CURRENT_DESKTOP
  dbus-update-activation-environment --systemd DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP
-if command -v xsetroot >/dev/null 2>&1; then xsetroot -solid '#14252b'; fi
+if command -v xsetroot >/dev/null 2>&1; then xsetroot -solid '#101010'; fi
 openbox &
 wm=$!
+panel=''
+nm_applet=''
+polkit=''
 cleanup() {
- systemctl --user stop codex-desktop.service code-swarm-t3.service
- systemctl --user stop code-swarm-vnc.service code-swarm-status.service 2>/dev/null || true
- kill "$panel" 2>/dev/null || true
+ systemctl --user stop codex-desktop.service code-swarm-vnc.service code-swarm-status.service code-swarm-fleet.service 2>/dev/null || true
+ if [ ! -f /etc/code-swarm/agent-mode ]; then
+  systemctl --user stop code-swarm-t3.service code-swarm-settings.service 2>/dev/null || true
+ fi
+ for pid in "$panel" "$nm_applet" "$polkit"; do
+  [ -n "$pid" ] && kill "$pid" 2>/dev/null || true
+ done
 }
 trap cleanup EXIT HUP INT TERM
 # Wait for the window manager, then for an actually mapped Home window before
@@ -31,10 +38,16 @@ rm -f "$CODE_SWARM_HOME_READY"
 /usr/local/bin/code-swarm-home &
 panel=$!
 nm-applet &
+nm_applet=$!
 # Register a graphical agent for password-protected local administration.
 /usr/bin/lxpolkit &
+polkit=$!
 if [ -f /etc/codex-remote/enabled ] && [ "$(cat /etc/codex-remote/owner 2>/dev/null)" = "$(id -un)" ]; then
- systemctl --user start code-swarm-vnc.service code-swarm-status.service &
+ if [ "$(cat /etc/codex-remote/access-model 2>/dev/null)" = session ]; then
+  systemctl --user start code-swarm-vnc.service code-swarm-status.service code-swarm-settings.service &
+ else
+  systemctl --user start code-swarm-status.service code-swarm-settings.service &
+ fi
 fi
 attempt=0
 while [ ! -f "$CODE_SWARM_HOME_READY" ] && [ "$attempt" -lt 100 ]; do

@@ -29,7 +29,7 @@ CodeSwarm's license and third-party guide are installed under
 
 ## First use
 
-1. Open **Home → Workflows → T3 Code → Open**. This starts the server on
+1. Open **Home → Open tools → T3 Code → Open**. This starts the server on
    `127.0.0.1:3773` and opens that page in Firefox.
 2. Use **Sign in** beside your preferred CLI, or run `codex login`,
    `claude auth login`, or `opencode auth login` in a terminal.
@@ -101,3 +101,7 @@ Official references, checked 2026-10-29:
 - [Codex CLI](https://developers.openai.com/codex/cli)
 - [Claude Code setup](https://code.claude.com/docs/en/setup)
 - [OpenCode](https://opencode.ai/docs/)
+
+First-login setup now presents Tailscale and private desktop access before tools.
+Automatic startup preferences apply only after the guide is finished or skipped;
+manual Open and Sign in buttons remain available during setup.

@@ -2,10 +2,13 @@
 """Owner pairing for the loopback T3 server. Desktop sharing keeps Tailscale port 443."""
 import os
 import shutil
+import socket
 import subprocess
 import sys
+import time
 
 PORT = '8443'
+LOCAL_ADDRESS = ('127.0.0.1', 3773)
 
 
 def pair_command():
@@ -18,13 +21,25 @@ def pair_command():
     return ['t3', 'pair', '--tailscale', '--tailscale-serve-port', PORT]
 
 
+def wait_for_local_server(timeout=10):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            with socket.create_connection(LOCAL_ADDRESS, 0.2):
+                return True
+        except OSError:
+            time.sleep(0.2)
+    return False
+
+
 def main():
+    argv = pair_command()
     print('Starting the loopback T3 server.', flush=True)
     subprocess.run(['systemctl', '--user', 'start', 'code-swarm-t3.service'], check=False)
+    wait_for_local_server()
     print('Publishing it on Tailscale HTTPS port %s. The desktop share keeps port 443.' % PORT, flush=True)
     print('Treat the link below as a password.', flush=True)
     print('Remove this route later with: tailscale serve --https=%s off' % PORT, flush=True)
-    argv = pair_command()
     os.execvp(argv[0], argv)
 
 

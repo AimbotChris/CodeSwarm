@@ -1,0 +1,151 @@
+#!/usr/bin/python3 -I
+"""Narrow privileged bridge for CodeSwarm Settings web UI.
+
+Invoked via `sudo -S -k` (workstation mode) or `sudo -n` (Agent Mode passwordless sudo).
+Reads a single JSON command on a private socket and dispatches only to closed local helpers.
+"""
+import json
+import os
+from pathlib import Path
+import pwd
+import re
+import subprocess
+import socket
+import sys
+
+
+def caller_account():
+    uid = int(os.environ.get('SUDO_UID', '0'))
+    if uid < 1000:
+        raise ValueError('Must be invoked by an ordinary administrator account via sudo.')
+    account = pwd.getpwuid(uid)
+    if account.pw_shell in ('/usr/sbin/nologin', '/bin/false'):
+        raise ValueError('Invalid caller account.')
+    return account
+
+
+def dispatch(payload, account):
+    if not isinstance(payload, dict):
+        raise ValueError('Command payload must be a JSON object.')
+    action = payload.get('action')
+
+    if action == 'agent-mode':
+        mode = payload.get('mode')
+        if mode not in ('enable', 'disable'):
+            raise ValueError('mode must be enable or disable.')
+        env = dict(os.environ, SUDO_UID=str(account.pw_uid))
+        r = subprocess.run(['/usr/local/libexec/code-swarm-agent-mode-helper', mode],
+                           env=env, capture_output=True, text=True, timeout=125)
+        if r.returncode != 0:
+            raise RuntimeError(r.stdout.strip() or r.stderr.strip() or 'Agent Mode update failed.')
+        return json.loads(r.stdout)
+
+    if action == 'computer-name':
+        name = payload.get('name', '')
+        env = dict(os.environ, PKEXEC_UID=str(account.pw_uid))
+        r = subprocess.run(['/usr/local/libexec/code-swarm-name-helper'],
+                           input=json.dumps(name), env=env, capture_output=True, text=True, timeout=15)
+        if r.returncode != 0:
+            raise RuntimeError(r.stderr.strip() or 'Could not save computer name.')
+        return json.loads(r.stdout)
+
+    if action == 'updates':
+        sub = payload.get('subaction')
+        if sub not in ('check', 'download', 'install'):
+            raise ValueError('subaction must be check, download, or install.')
+        stdin_text = ''
+        if sub == 'install':
+            if payload.get('confirm') != 'INSTALL':
+                raise ValueError('Type INSTALL to confirm package upgrade.')
+            stdin_text = 'INSTALL\n'
+        r = subprocess.run(['/usr/local/libexec/code-swarm-update-helper', sub],
+                           input=stdin_text, capture_output=True, text=True, timeout=600)
+        if r.returncode != 0:
+            raise RuntimeError((r.stderr or r.stdout or 'Update action failed.')[-600:])
+        return {'ok': True, 'subaction': sub, 'output': (r.stdout or '')[-1500:]}
+
+    if action == 'update-tools':
+        tool = str(payload.get('tool', ''))
+        version = str(payload.get('version', ''))
+        sha256 = str(payload.get('sha256', ''))
+        url = str(payload.get('url', ''))
+        if tool not in ('t3', 'codex', 'claude', 'opencode'):
+            raise ValueError('Unsupported tool name.')
+        if not re.fullmatch(r'[A-Za-z0-9._+-]{1,64}', version):
+            raise ValueError('Invalid version string.')
+        if not re.fullmatch(r'[a-fA-F0-9]{64}', sha256):
+            raise ValueError('Expected 64-character SHA-256 hex digest.')
+        if not url.startswith('https://') or len(url) > 512:
+            raise ValueError('Expected an HTTPS download URL.')
+        r = subprocess.run(
+            ['/usr/local/bin/code-swarm-update-tools', 'apply',
+             '--tool', tool, '--version', version, '--sha256', sha256, '--url', url],
+            capture_output=True, text=True, timeout=300,
+        )
+        if r.returncode != 0:
+            raise RuntimeError((r.stderr or r.stdout or 'Tool update failed.')[-600:])
+        return json.loads(r.stdout)
+
+    raise ValueError('Unknown admin action: ' + str(action))
+
+
+def broker():
+    """Socket-activated as the owner. Keep PAM input separate from the JSON command."""
+    if os.geteuid() < 1000:
+        raise ValueError('An ordinary administrator account is required.')
+    raw = sys.stdin.buffer.read(16385)
+    if len(raw) > 16384:
+        raise ValueError('Admin payload too large.')
+    request = json.loads(raw)
+    if not isinstance(request, list) or len(request) != 2:
+        raise ValueError('Invalid admin request.')
+    password, payload = request
+    if (not isinstance(password, str) or len(password.encode()) > 512
+            or any(c in password for c in '\r\n\x00') or not isinstance(payload, dict)):
+        raise ValueError('Invalid admin request.')
+    cmd = ['/usr/bin/sudo', '-k', *(['-S', '-p', ''] if password else ['-n']),
+           '/usr/local/libexec/code-swarm-settings-admin']
+    # sudo preserves standard descriptors. fd 0 is exclusively for PAM, and
+    # fd 1 is a full-duplex local socket (no secret in argv or environment).
+    parent, child = socket.socketpair()
+    with parent, child:
+        parent.sendall(json.dumps(payload).encode())
+        parent.shutdown(socket.SHUT_WR)
+        result = subprocess.run(cmd, input=(password + '\n').encode() if password else b'',
+                                stdout=child, stderr=subprocess.PIPE, timeout=615)
+        child.close()
+        if result.returncode:
+            try:
+                error = json.loads(result.stderr)['error']
+            except (ValueError, KeyError, TypeError):
+                error = 'Administrator authorization failed. Check the local password and sudo policy.'
+            raise RuntimeError(error)
+        with parent.makefile('rb') as response:
+            return json.loads(response.readline(65537))
+
+
+def main():
+    if sys.argv[1:] == ['--broker']:
+        try:
+            print(json.dumps({'result': broker()}))
+        except (ValueError, TypeError, RuntimeError, OSError, subprocess.SubprocessError) as exc:
+            print(json.dumps({'error': str(exc)}))
+        return
+    if os.geteuid() != 0 or len(sys.argv) != 1:
+        raise SystemExit('Root admin bridge only.')
+    account = caller_account()
+    with socket.fromfd(1, socket.AF_UNIX, socket.SOCK_STREAM) as channel:
+        channel.settimeout(10)
+        with channel.makefile('rb') as stream:
+            raw = stream.read(16385)
+    if len(raw) > 16384:
+        raise ValueError('Admin payload too large.')
+    print(json.dumps(dispatch(json.loads(raw), account)))
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (ValueError, RuntimeError, OSError, subprocess.SubprocessError) as exc:
+        print(json.dumps({'error': str(exc)}), file=sys.stderr)
+        sys.exit(1)

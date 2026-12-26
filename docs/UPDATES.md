@@ -108,7 +108,7 @@ VM boot/reconnect, greeter clipboard typing, real browser authentication, and a
 production signing/hosting trust chain require separate qualification. Unit tests
 are not evidence that those live flows passed.
 
-The management payload also includes **Home → Computer name** and first-login
+The management payload also includes **Home → Settings → Computer name** and first-login
 naming. Names survive package upgrades; network addresses stay unchanged. See
 [computer names](COMPUTER-NAMES.md) for visibility and migration details.
 

@@ -46,18 +46,36 @@ class RecipeTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     r['read'](path)
 
+    def test_destination_is_validated_and_only_architecture_reaches_image(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'builder').mkdir()
+            (root / 'builder/source-files.txt').write_text('')
+            selection = dict(schema=1, tools=[], startup='none',
+                             destination={'architecture': 'amd64', 'ram_gib': 8, 'disk_gb': 128})
+            archive = root / 'source.tar'
+            r['bundle'](archive, selection, root)
+            with tarfile.open(archive) as tar:
+                config = json.load(tar.extractfile('config/workflow.json'))
+                self.assertEqual(config['destination'], {'architecture': 'amd64'})
+            for architecture in ('arm64', 'armhf', 'unknown', None):
+                with self.assertRaises(ValueError):
+                    r['validate'](dict(selection, destination={'architecture': architecture}))
+
     def test_portable_bundle_contains_only_allowlisted_bytes_and_selection(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             (root / 'builder').mkdir()
             (root / 'builder/source-files.txt').write_text('app.py\n')
             (root / 'app.py').write_text('print("synthetic")\n')
+            (root / 'app.py').chmod(0o755)
             (root / 'private-auth.json').write_text('synthetic excluded content')
             selection = dict(schema=1, tools=['opencode'], startup='opencode')
             destination = root / 'source.tar'
             r['bundle'](destination, selection, root)
             with tarfile.open(destination) as tar:
                 self.assertEqual(set(tar.getnames()), {'app.py', 'config/workflow.json', 'source-sha256.json'})
+                self.assertEqual(tar.getmember('app.py').mode, 0o755)
                 self.assertEqual(json.load(tar.extractfile('config/workflow.json')), selection)
                 hashes = json.load(tar.extractfile('source-sha256.json'))
                 for name, expected in hashes.items():

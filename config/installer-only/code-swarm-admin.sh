@@ -26,3 +26,6 @@ pathlib.Path('/var/lib/code-swarm').mkdir(exist_ok=True)
 pathlib.Path('/var/lib/code-swarm/admin-provisioned').write_text('ordinary-owner-password-required\n')
 print('Code Swarm: installer owner administrator access verified')
 PY
+if [ -f /cdrom/code-swarm-enrollment.tar ] && [ -f /cdrom/code-swarm-enrollment.sh ]; then
+ sh /cdrom/code-swarm-enrollment.sh "$owner"
+fi

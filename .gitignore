@@ -22,3 +22,8 @@ __pycache__/
 tailscaled.state
 auth.json
 authkey
+
+# Transient design decisions and visual review evidence.
+.impeccable/questions/
+.impeccable/review/
+.impeccable/mocks/

@@ -109,6 +109,67 @@ working-tree/history source audits and diff whitespace checks passed. The 0.3.1
 Debian management package built successfully. This does not constitute a new ISO
 build or deployment of 0.3.1 to the existing worker.
 
+## Dark desktop redesign (2026-11-03)
+
+The source now includes a T3-inspired native dark Home with large controls,
+Home/Settings/Help navigation, and a four-step resumable setup guide. Naming,
+workflow, Tailscale, private desktop and update windows share its lightweight Tk
+theme. The BIOS/UEFI boot-menu palette is coordinated; the Debian installer itself
+is still text-based, with unchanged disk and password prompts.
+
+Validation: 133 Python tests and all three JavaScript suites passed on Debian 13.
+The native Xvfb smoke check passed compact-window keyboard scrolling, setup
+progression, preview isolation and session readiness signaling. The 0.4.0
+management package built on Debian. Screenshot review uses synthetic state;
+real sign-in, remote operation, installer boot and hardware testing remain separate.
+No worker deployment or new ISO is claimed.
+
+## Remote-first setup and full branding source (2026-11-04)
+
+This supersedes the earlier text-installer-only design description. The guide now
+orders naming, Tailscale, private desktop, then tools. Tool autostart waits for
+completed/skipped setup; older unfinished progress migrates to the network step.
+Private desktop links are copyable and shown only with connected Tailscale and a
+fresh service report. Manual tool launch and local-only setup remain available.
+
+The recipe enables the graphical installer, overlays its dark GTK theme and
+CodeSwarm banner into both installer initrds, and adds matching boot menus,
+Plymouth startup, LightDM and GTK identity. Text installation/recovery remains
+available. Disk/password policy is unchanged; the completion/ejection prompt is
+no longer preseeded away. See [implementation and acceptance plan](DESKTOP-REDESIGN.md).
+
+Validation: 139 Python tests passed on Debian 13 with no skips, all three Node
+suites passed, and the native Xvfb smoke passed. Synthetic native captures and a
+cdebconf GTK theme render are not new ISO boot/install acceptance. The previously
+installed test VM and November 3 ISO do not contain these changes. A new image,
+BIOS/UEFI installation, Plymouth prompt tests, actual remote clipboard/sign-in,
+and physical hardware qualification remain pending.
+
+The 0.5.0 management package built successfully on Debian. It delivers the
+remote-first desktop changes; boot/installer branding is image-only. The package
+has not been installed on the existing worker or test VM.
+
+## Wi-Fi coverage and local network setup (2026-11-05)
+
+The recipe now explicitly includes wpasupplicant (missing from the November 3 ISO
+manifest), iw/rfkill and broader Intel, Realtek, Atheros, Broadcom brcm80211,
+MediaTek, Marvell, TI and ZyDAS firmware. Installer/chroot firmware inclusion is
+explicit. First login adds Get online before Tailscale, with NetworkManager's
+network picker, saved/hidden/enterprise editor, radio-enable action and hardware
+identification. Existing finished guides stay finished; incomplete guides revisit
+local networking. See [networking](NETWORKING.md) for coverage and limits.
+
+These are source changes; no new ISO or physical Wi-Fi test is claimed. The
+previous Debian/Xvfb validation predates this network step. The saved builder
+credential expired, so this change has only local source/synthetic checks until
+Debian builder access is restored.
+
+Wi-Fi change validation: all 15 focused network/onboarding tests and all three
+JavaScript suites passed locally. With Python 3.11 and a resolved temporary path,
+the broader local run had 137 passing tests, one platform skip and one module
+import failure because macOS lacks Debian's python3-apt. No Debian full-suite or
+new native-window rendering pass is claimed for this change.
+
 ## Handoff and test channel — 2026-12-17
 
 - [Compatibility, native CLI smoke and pilot gates](HANDOFF.md). The pinned
@@ -119,3 +180,39 @@ build or deployment of 0.3.1 to the existing worker.
   passed migration, download-only, upgrade, rejection and interrupted-package
   recovery tests with synthetic worker fixtures. No production channel,
   live remote reconnect, installed-worker update or physical test.
+
+## Baked enrollment bundle v2, Agent Mode, virtual screens & Settings UI (2026-12-25)
+
+Source now includes:
+- Enrollment Bundle v2 (`builder/enrollment.py`, `builder/collect.py`, ISO-root
+  `builder/personalize.py` with `REVOKE.md`, installer hook `code-swarm-enrollment.sh`,
+  and manifest-driven `builder/firstboot.py` with per-item claims, immediate secret
+  deletion, and T3 pairing hand-back).
+- Local web onboarding studio (`builder/onboard.py`, `builder/ui/`, `./setup.sh`,
+  `Setup CodeSwarm.command`, `setup.bat`) and interactive external-only USB flasher.
+- Opt-in owner-approved Agent Mode (`code-swarm-agent-mode`, `code-swarm-agent-mode-helper`,
+  `config/nftables/code-swarm-agent.nft`, `scripts/configure-agent.py`) and on-box
+  `config/on-box/AGENTS.md`.
+- Unified `code-swarm` CLI (`info`, `doctor`, `doctor --share`, `guide`, `update-tools`),
+  append-only `/var/lib/code-swarm/history.jsonl`, `docs/KNOWN-CATCHES.md`, and 30-day
+  Tailscale key-expiry warnings in both `code-swarm doctor` and the Fleet console.
+- Per-session virtual displays (`code-swarm-spaced`, `code-swarm-space`,
+  `code-swarm-desktop-mcp`) and the `code-swarm-update-helper` active-screen guardrail.
+- Per-box **CodeSwarm Settings** web UI (`code-swarm-settings`, `code-swarm-settings-admin`,
+  `/settings/` behind existing nginx Basic Auth) and three-way config-layer update helper
+  (`code-swarm-config-update`, `docs/UPDATE-PROTOCOL.md`).
+
+### PR 3 verification
+
+A disposable Debian 13 amd64 VM passed the Python and Node suites and native
+Home smoke test. The management package built there. The generated nginx
+site served Settings with Basic Auth, CSRF and a working sharing-off gate.
+The user manager activated a private socket with a synthetic responder.
+Separate checks exercised sudo input framing, repeated firewall loading in an
+isolated network namespace, APT configuration merging, NetworkManager keyfile
+decoding and a real Xvfb screenshot, drag and authenticated loopback VNC listener.
+
+Installer tests use synthetic block inventories and debconf responses. Full ISO
+builds, BIOS/UEFI installations, real-account enrollment and PAM interactions,
+unattended upgrade transactions, Docker and Tailscale coexistence, physical USB
+writes and hardware qualification still require separate acceptance tests.

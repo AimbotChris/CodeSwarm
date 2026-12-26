@@ -2,9 +2,9 @@
 
 A lightweight Debian coding workstation for x86_64 thin clients.
 
-CodeSwarm brings your coding tools into one simple desktop. T3 Code is the default
-workflow. Codex CLI, Claude Code, OpenCode, ChatGPT, Git, and a terminal are also
-available. Choose what opens at login from **Home → Workflows**. Sign in with your
+CodeSwarm brings your coding tools into one simple desktop. First login guides you through naming, Wi-Fi or Ethernet, Tailscale, and private desktop access
+before tool sign-in. T3 Code is the default workflow after setup. Codex CLI, Claude Code, OpenCode, ChatGPT, Git, and a terminal are also
+available. Choose what opens at login from **Home → Open tools**. Sign in with your
 own provider accounts. T3 Code runs their work on this computer, and you can pair
 another device to it after Tailscale enrollment.
 
@@ -16,7 +16,27 @@ See [validation status](docs/STATUS.md) for what has actually been tested.
 
 ## Make your own ISO
 
-Paste this into your coding agent of choice:
+### Option 1: One-click CodeSwarm Studio (recommended)
+
+Clone or download this repo, then:
+- **macOS:** double-click **`Setup CodeSwarm.command`** (or run `./setup.sh`)
+- **Linux:** run **`./setup.sh`**
+- **Windows:** double-click **`setup.bat`**
+
+This opens a guided 5-step web studio at `http://127.0.0.1:8767` to inspect your
+machine, pick tools & Agent Mode, bake per-box revocable credentials into an
+Enrollment Bundle v2 (`REVOKE.md` included), and review the effective install policy.
+
+Choose the **destination processor** in Step 1. A Mac with Apple Silicon can build
+an amd64 installer for an Intel or AMD PC. Debian supports ARM64, but CodeSwarm
+does not yet ship an ARM64 kernel, boot image or pinned toolchain. Studio blocks
+that combination before creating credentials.
+
+Agent Mode defaults off and includes passwordless sudo when selected. Building
+and personalizing an ISO requires macOS with Lima and QEMU. Flashing requires
+a removable external USB drive and terminal confirmation of its exact disk ID.
+
+### Option 2: Paste this into your coding agent of choice
 
 > Help me build my own CodeSwarm ISO locally. Get the source from
 > https://github.com/AimbotChris/CodeSwarm and read AGENTS.md and docs/AGENT-BUILD.md.
@@ -100,18 +120,20 @@ Anthropic, Debian, T3, or Tailscale distribution.
 
 ### Private desktop and in-place updates
 
-The current source adds **Private desktop setup** to Home and Connect Tailscale.
-Once approved by the owner, it reconnects over private Tailscale HTTPS after boot
+The current source provides **Private desktop setup** under Home → Settings → Remote access and Connect Tailscale, plus a per-box **CodeSwarm Settings** web UI (`/settings/` behind the same Tailscale HTTPS + web password gate), **Agent Mode** (opt-in sleep off, performance governor, panic auto-reboot, boot linger, and WAN-deny `nftables` firewall), per-session virtual screens (`code-swarm-space` / `code-swarm-spaced` + `code-swarm-desktop-mcp`), `code-swarm doctor`/`info`/`guide`, and **Enrollment Bundle v2** (`builder/collect.py` + ISO-root `builder/personalize.py` with `REVOKE.md`).
+Once approved by the owner, remote access reconnects over private Tailscale HTTPS after boot
 and provides explicit clipboard and password-field paste controls. See
-[remote setup](product/REMOTE-ACCESS.md) and the [package/OTA path](docs/UPDATES.md).
+[remote setup](product/REMOTE-ACCESS.md), [known catches](docs/KNOWN-CATCHES.md), [update protocol](docs/UPDATE-PROTOCOL.md), and the [package/OTA path](docs/UPDATES.md).
 The migration package avoids rebuilding an existing VM; a production signed
 CodeSwarm repository is not yet provisioned.
 
 ### Computer names
 
-Choose a readable name at first login or from **Home → Computer name**. CodeSwarm
+Choose a readable name at first login or from **Home → Settings → Computer name**. CodeSwarm
 shows it in Home, connection setup, and configured Workers while preserving saved
 connection addresses. See [computer names](docs/COMPUTER-NAMES.md).
 
 For agents updating the project website, use the evidence-bounded
 [website handoff](docs/WEBSITE-AGENT-HANDOFF.md).
+
+Wi-Fi setup and hardware coverage: [networking](docs/NETWORKING.md).

@@ -18,8 +18,27 @@ TOOLS = {
 }
 
 
+AVAILABILITY = {'chatgpt': 'chatgpt', 't3': 't3', 'codex': 'codex', 'claude': 'claude',
+                'opencode': 'opencode', 'terminal': 'xterm'}
+
+
+def available(name):
+    if name in disabled_tools():
+        return False
+    binary = AVAILABILITY.get(name)
+    return True if binary is None else bool(shutil.which(binary))
+
+
 def preference_path():
     return Path(os.environ.get('XDG_CONFIG_HOME', str(Path.home() / '.config'))) / 'code-swarm/workflow.json'
+
+
+def disabled_tools():
+    try:
+        disabled = json.loads(preference_path().read_text()).get('disabled_tools', [])
+        return sorted(set(disabled) & set(AVAILABILITY)) if isinstance(disabled, list) else []
+    except (OSError, ValueError, TypeError, AttributeError):
+        return []
 
 
 def get_default():
@@ -32,9 +51,11 @@ def get_default():
         pass
     try:
         name = json.loads(preference_path().read_text())['startup']
-        return name if name in TOOLS else fallback
+        if name in TOOLS:
+            fallback = name
     except (OSError, ValueError, KeyError, TypeError):
-        return fallback
+        pass
+    return 'none' if fallback in disabled_tools() else fallback
 
 
 def set_default(name):
@@ -46,7 +67,7 @@ def set_default(name):
     fd, temporary = tempfile.mkstemp(dir=path.parent, prefix='.workflow-')
     try:
         with os.fdopen(fd, 'w') as stream:
-            json.dump({'startup': name}, stream)
+            json.dump({'startup': name, 'disabled_tools': disabled_tools()}, stream)
             stream.write('\n')
         os.replace(temporary, path)
     finally:
@@ -72,33 +93,31 @@ def gui():
     import tkinter as tk
     from tkinter import ttk, messagebox
     root = tk.Tk()
+    from codeswarm_ui import apply_theme, scroll_frame
+    apply_theme(root)
     root.title('Code Swarm — Workflows')
-    frame = ttk.Frame(root, padding=20)
-    frame.pack(fill='both', expand=True)
+    root.geometry('760x700'); root.minsize(700, 580)
+    frame = scroll_frame(root, padding=20)
     ttk.Label(frame, text='Choose your workflow', font=('DejaVu Sans', 18, 'bold')).pack(anchor='w')
     ttk.Label(frame, text='Open your tools and sign in with your own account.\n'
-              'T3 Code opens in Firefox on this computer. Pair another device from a terminal when you want remote control.\n'
-              'Provider CLIs also work directly from any project terminal.', padding=(0, 12)).pack(anchor='w')
-    availability = {'chatgpt': 'chatgpt', 't3': 't3', 'codex': 'codex', 'claude': 'claude',
-                    'opencode': 'opencode', 'terminal': 'xterm'}
+              'T3 Code opens in Firefox. Use Home → Settings to connect another device.\n'
+              'Provider CLIs also work directly from any project terminal.', wraplength=680, padding=(0, 12)).pack(anchor='w')
     def run(name, login=False):
         try:
             launch(name, login)
         except (OSError, ValueError) as error:
             messagebox.showerror('Could not launch workflow', str(error), parent=root)
-    for name, binary in availability.items():
-        if not shutil.which(binary):
-            continue
+    installed = [name for name in AVAILABILITY if available(name)]
+    for name in installed:
         row = ttk.Frame(frame)
         row.pack(fill='x', pady=4)
-        found = bool(shutil.which(binary))
-        ttk.Label(row, text=TOOLS[name][0] + ('' if found else ' — unavailable'), width=27).pack(side='left')
-        ttk.Button(row, text='Open', command=lambda n=name: run(n), state='normal' if found else 'disabled').pack(side='left', padx=4)
+        ttk.Label(row, text=TOOLS[name][0], width=27).pack(side='left')
+        ttk.Button(row, text='Open', command=lambda n=name: run(n)).pack(side='left', padx=4)
         if TOOLS[name][2]:
-            ttk.Button(row, text='Sign in', command=lambda n=name: run(n, True), state='normal' if found else 'disabled').pack(side='left')
+            ttk.Button(row, text='Sign in', command=lambda n=name: run(n, True)).pack(side='left')
     ttk.Separator(frame).pack(fill='x', pady=14)
     ttk.Label(frame, text='Open at login').pack(anchor='w')
-    names = [n for n, binary in availability.items() if shutil.which(binary)] + ['none']
+    names = installed + ['none']
     current = get_default()
     if current not in names:
         current = 'none'
@@ -116,7 +135,7 @@ def gui():
     ttk.Label(frame, textvariable=status).pack(anchor='w', pady=6)
     ttk.Label(frame, text='Git is ready in the terminal. Configure your name/email and repository access yourself.\n'
               'Other agents can be installed in your account using their official instructions.\n'
-              'Accounts, subscriptions and API access are separate from the OS login.').pack(anchor='w', pady=8)
+              'Accounts, subscriptions and API access are separate from the OS login.', wraplength=680).pack(anchor='w', pady=8)
     root.mainloop()
 
 
@@ -133,8 +152,15 @@ def main():
         print(get_default())
     elif args.action == 'set-default':
         set_default(args.tool)
+    elif args.action == 'autostart':
+        from codeswarm_setup import setup_complete
+        if setup_complete():
+            try:
+                launch(get_default())
+            except OSError:
+                pass
     else:
-        launch(get_default() if args.action == 'autostart' else args.tool, args.action == 'login')
+        launch(args.tool, args.action == 'login')
 
 
 if __name__ == '__main__':

@@ -1,0 +1,100 @@
+#!/usr/bin/python3
+"""Local network setup. NetworkManager owns credentials, profiles and routing."""
+import os
+import queue
+import subprocess
+import sys
+import threading
+
+ENV = dict(os.environ, LC_ALL='C')
+
+def read_status():
+    try:
+        result = subprocess.run(['nmcli', '-t', '-f', 'TYPE,STATE', 'device'], capture_output=True, text=True, timeout=5, env=ENV)
+        if result.returncode:
+            return 'Network service unavailable. Open connection settings or restart this computer.'
+        rows = [line.split(':', 1) for line in result.stdout.splitlines() if ':' in line]
+        is_connected = lambda state: state == 'connected' or state.startswith('connected ')
+        wired = any(kind == 'ethernet' and is_connected(state) for kind, state in rows)
+        wifi = any(kind == 'wifi' for kind, state in rows)
+        wireless = any(kind == 'wifi' and is_connected(state) for kind, state in rows)
+        radio = subprocess.run(['nmcli', 'radio', 'wifi'], capture_output=True, text=True, timeout=5, env=ENV).stdout.strip()
+        lines = ['Ethernet connected.' if wired else 'No Ethernet connection. Choose a Wi-Fi network below.']
+        if wireless:
+            lines.append('Wi-Fi connected.')
+        elif not wifi:
+            lines.append('No Wi-Fi adapter detected by NetworkManager. Check the wireless switch, or open hardware details to identify a missing driver or firmware.')
+        elif radio == 'disabled':
+            lines.append('Wi-Fi is turned off. Enable it below. A physical wireless switch or airplane mode may also need turning off.')
+        else:
+            lines.append('Wi-Fi adapter detected. Choose your network and enter its password.')
+        lines.append('A local connection does not guarantee Internet access. Guest networks may need browser sign-in.')
+        return '\n\n'.join(lines)
+    except (OSError, subprocess.SubprocessError):
+        return 'Could not read network status. Check that NetworkManager is installed and running.'
+
+def connection_command():
+    return ['xterm', '-T', 'CodeSwarm — Wi-Fi and Ethernet', '-fa', 'DejaVu Sans Mono', '-fs', '13',
+            '-bg', '#101010', '-fg', '#eeeeee', '-geometry', '88x28', '-e', 'nmtui-connect']
+
+def diagnostics():
+    for label, args in [('Network hardware and drivers', ['lspci', '-nnk']), ('USB adapters', ['lsusb']), ('Wireless switches', ['rfkill', 'list'])]:
+        print('\n' + label, flush=True)
+        try: subprocess.run(args, timeout=10, env=ENV)
+        except (OSError, subprocess.SubprocessError): print('Unavailable')
+
+def main():
+    if '--diagnostics' in sys.argv:
+        diagnostics(); return
+    import tkinter as tk
+    from tkinter import ttk
+    from codeswarm_ui import apply_theme, scroll_frame
+    root = tk.Tk(); root.title('Wi-Fi and Ethernet — CodeSwarm OS')
+    root.geometry('740x680'); root.minsize(650, 580); apply_theme(root)
+    frame = scroll_frame(root)
+    ttk.Label(frame, text='Get online', font=('DejaVu Sans', 20, 'bold')).pack(anchor='w', pady=(0, 12))
+    ttk.Label(frame, text='Use Ethernet if it is connected, or choose Wi-Fi. Connect here before joining Tailscale.', wraplength=650).pack(anchor='w', pady=(0, 16))
+    status = tk.StringVar(value='Checking network adapters…')
+    ttk.Label(frame, textvariable=status, wraplength=650, style='Muted.TLabel').pack(anchor='w', pady=(0, 16))
+    feedback = tk.StringVar()
+    children = []
+    def reap():
+        children[:] = [p for p in children if p.poll() is None]
+    def launch(args):
+        reap()
+        try: children.append(subprocess.Popen(args, env=ENV))
+        except OSError: feedback.set('Could not open network settings. Check the installed networking packages.')
+    ttk.Button(frame, text='Choose Wi-Fi or Ethernet', style='Primary.TButton', command=lambda: launch(connection_command())).pack(fill='x', pady=6)
+    ttk.Label(frame, text='In the network list, use the arrow keys and Enter to connect. NetworkManager asks for the password and saves the connection. Return here when done.', wraplength=650, style='Muted.TLabel').pack(anchor='w', pady=8)
+    events = queue.Queue(); busy = False
+    def refresh(enable=False):
+        nonlocal busy
+        if busy: return
+        busy = True
+        def work():
+            message = ''
+            if enable:
+                try:
+                    result = subprocess.run(['nmcli', 'radio', 'wifi', 'on'], capture_output=True, text=True, timeout=10, env=ENV)
+                    if result.returncode: message = 'Wi-Fi could not be enabled. Check airplane mode, the wireless switch, or administrator permissions.'
+                except (OSError, subprocess.SubprocessError): message = 'Could not enable Wi-Fi. Try again.'
+            events.put((read_status(), message))
+        threading.Thread(target=work, daemon=True).start()
+    ttk.Button(frame, text='Enable Wi-Fi', command=lambda: refresh(True)).pack(fill='x', pady=6)
+    ttk.Button(frame, text='Refresh connection status', command=refresh).pack(fill='x', pady=6)
+    ttk.Button(frame, text='Saved, hidden, or enterprise networks', command=lambda: launch(['nm-connection-editor'])).pack(fill='x', pady=6)
+    ttk.Button(frame, text='Wi-Fi hardware details', command=lambda: launch(['xterm', '-hold', '-T', 'CodeSwarm — network hardware', '-e', '/usr/local/bin/code-swarm-network', '--diagnostics'])).pack(fill='x', pady=6)
+    ttk.Label(frame, text='Saved networks reconnect automatically when allowed by their settings. Ethernet is normally preferred; connected Wi-Fi can take over when the cable is unplugged. Never join an unknown open network automatically.', wraplength=650, style='Muted.TLabel').pack(anchor='w', pady=12)
+    ttk.Label(frame, textvariable=feedback, wraplength=650).pack(anchor='w')
+    def drain():
+        nonlocal busy
+        reap()
+        try:
+            message, error = events.get_nowait(); status.set(message); feedback.set(error); busy = False
+        except queue.Empty: pass
+        root.after(150 if busy else 500, drain)
+    def periodic():
+        refresh(); root.after(5000, periodic)
+    periodic(); drain(); root.mainloop()
+
+if __name__ == '__main__': main()

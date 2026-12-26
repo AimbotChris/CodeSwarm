@@ -1,0 +1,335 @@
+#!/usr/bin/python3
+"""CodeSwarm OS diagnostic and operations CLI: info, doctor [--share|--json], guide."""
+import argparse
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import time
+
+try:
+    from codeswarm_identity import read_name, passwordless_owner
+except ImportError:
+    def passwordless_owner():
+        return None
+
+    def read_name(path=None):
+        return ''
+
+try:
+    from codeswarm_history import read_events
+except ImportError:
+    def read_events(path=None, limit=50):
+        return []
+
+KEY_EXPIRY_WARN_DAYS = 30
+
+
+def _cmd(args, timeout=3):
+    try:
+        r = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+        return r.returncode, r.stdout.strip(), r.stderr.strip()
+    except (OSError, subprocess.SubprocessError):
+        return -1, '', ''
+
+
+def parse_key_expiry_days(raw, now=None):
+    """Return days until Tailscale KeyExpiry, or None if disabled/unset/unparseable."""
+    if not isinstance(raw, str) or not raw or raw.startswith('0001-01-01'):
+        return None
+    try:
+        clean = raw.replace('Z', '+00:00')
+        # Trim sub-second precision >6 digits for Python <3.11 compatibility.
+        clean = re.sub(r'(\.\d{6})\d+', r'\1', clean)
+        dt = datetime.fromisoformat(clean)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        now_ts = time.time() if now is None else now
+        return round((dt.timestamp() - now_ts) / 86400.0, 1)
+    except ValueError:
+        return None
+
+
+def redact(text):
+    """Strip hostnames, tailnet domains, IPs, credentials, and auth URLs for --share."""
+    patterns = [
+        (r'-----BEGIN [A-Z0-9 ]+PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]+PRIVATE KEY-----', '[REDACTED-PRIVATE-KEY]'),
+        (r'tskey-(?:auth|api|client)-[A-Za-z0-9_-]{8,}', '[REDACTED-TAILSCALE-KEY]'),
+        (r'sk-(?:proj-|ant-)?[A-Za-z0-9_-]{16,}', '[REDACTED-API-KEY]'),
+        (r'gh[pousr]_[A-Za-z0-9]{20,}', '[REDACTED-GH-TOKEN]'),
+        (r'github_pat_[A-Za-z0-9_]{20,}', '[REDACTED-GH-PAT]'),
+        (r'https://login\.tailscale\.com/a/[A-Za-z0-9_-]+', '[REDACTED-AUTH-URL]'),
+        (r'[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*\.ts\.net(?::\d+)?', '[REDACTED-TAILNET-HOST]'),
+        (r'\b(?:\d{1,3}\.){3}\d{1,3}\b', '[REDACTED-IP]'),
+        (r'\b(?:[0-9a-fA-F]{1,4}:){2,7}[0-9a-fA-F]{0,4}\b', '[REDACTED-IPV6]'),
+        (r'/home/[A-Za-z0-9_.-]+', '/home/[REDACTED-USER]'),
+        (r'/Users/[A-Za-z0-9_.-]+', '/Users/[REDACTED-USER]'),
+    ]
+    out = text
+    for pattern, repl in patterns:
+        out = re.sub(pattern, repl, out)
+    return out
+
+
+def check_t3():
+    reachable = False
+    try:
+        with socket.create_connection(('127.0.0.1', 3773), 0.5):
+            reachable = True
+    except OSError:
+        pass
+    rc, state, _ = _cmd(['systemctl', '--user', 'is-active', 'code-swarm-t3'])
+    installed = bool(shutil.which('t3'))
+    if not installed:
+        return {'name': 't3', 'status': 'info', 'detail': 'T3 binary not installed'}
+    if reachable:
+        return {'name': 't3', 'status': 'ok', 'detail': f'Listening on 127.0.0.1:3773 (service: {state or "unknown"})'}
+    return {'name': 't3', 'status': 'warn', 'detail': f'Not reachable on 127.0.0.1:3773 (service: {state or "stopped"})'}
+
+
+def check_tailscale(now=None):
+    rc, out, _ = _cmd(['tailscale', 'status', '--json'], timeout=4)
+    if rc != 0 or not out:
+        return {'name': 'tailscale', 'status': 'warn', 'detail': 'Tailscale not connected or unavailable'}
+    try:
+        data = json.loads(out)
+    except ValueError:
+        return {'name': 'tailscale', 'status': 'warn', 'detail': 'Unreadable Tailscale status JSON'}
+    backend = data.get('BackendState', 'unknown')
+    if backend != 'Running':
+        return {'name': 'tailscale', 'status': 'warn', 'detail': f'BackendState={backend}'}
+    self_node = data.get('Self') or {}
+    days = parse_key_expiry_days(self_node.get('KeyExpiry'), now=now)
+    host = str(self_node.get('DNSName', '')).rstrip('.')
+    if days is not None and days <= 0:
+        return {'name': 'tailscale', 'status': 'fail', 'detail': f'Key expired ({days}d) on {host}', 'key_expiry_days': days}
+    if days is not None and days <= KEY_EXPIRY_WARN_DAYS:
+        return {'name': 'tailscale', 'status': 'warn', 'detail': f'Connected ({host}); key expires in {days} days — disable key expiry for unattended use', 'key_expiry_days': days}
+    expiry_note = 'key expiry disabled' if days is None else f'key expires in {days} days'
+    return {'name': 'tailscale', 'status': 'ok', 'detail': f'Connected ({host}; {expiry_note})', 'key_expiry_days': days}
+
+
+def check_storage_and_memory():
+    checks = []
+    try:
+        disk = shutil.disk_usage(Path.home())
+        free_gib = round(disk.free / 2**30, 1)
+        total_gib = round(disk.total / 2**30, 1)
+        status = 'fail' if free_gib < 2 else ('warn' if free_gib < 5 else 'ok')
+        checks.append({'name': 'disk', 'status': status, 'detail': f'{free_gib} GiB free / {total_gib} GiB total'})
+    except OSError:
+        checks.append({'name': 'disk', 'status': 'warn', 'detail': 'Disk usage unavailable'})
+    meminfo = Path('/proc/meminfo')
+    if meminfo.is_file():
+        try:
+            mem = {l.split(':')[0]: int(l.split()[1]) for l in meminfo.read_text().splitlines() if ':' in l}
+            avail = round(mem['MemAvailable'] / 1024)
+            total = round(mem['MemTotal'] / 1024)
+            status = 'warn' if avail < 512 else 'ok'
+            checks.append({'name': 'memory', 'status': status, 'detail': f'{avail} MiB available / {total} MiB total'})
+        except (OSError, KeyError, ValueError):
+            pass
+    return checks
+
+
+def check_agent_mode_and_firewall():
+    agent_flag = Path('/etc/code-swarm/agent-mode').is_file()
+    nopass = passwordless_owner()
+    rc, _, _ = _cmd(['/usr/sbin/nft', 'list', 'table', 'inet', 'codeswarm_agent'])
+    fw_active = rc == 0
+    if not fw_active and os.geteuid() != 0:
+        rc, _, _ = _cmd(['systemctl', 'is-active', '--quiet', 'code-swarm-firewall.service'])
+        if rc != 0 and agent_flag:
+            return {'name': 'agent-mode', 'status': 'warn', 'detail': 'Agent Mode enabled, firewall status unavailable'}
+        if agent_flag:
+            return {'name': 'agent-mode', 'status': 'info', 'detail': 'Firewall service active. Inspect loaded rules as administrator.'}
+    inotify_path = Path('/proc/sys/fs/inotify/max_user_watches')
+    watches = inotify_path.read_text().strip() if inotify_path.is_file() else 'unknown'
+    sudo_note = 'passwordless sudo ON' if nopass else ('passworded sudo' if nopass is False else 'sudo policy unknown')
+    if agent_flag and not fw_active:
+        status = 'warn'
+        detail = f'Agent Mode enabled ({sudo_note}), but WAN-deny firewall table is not loaded (inotify watches={watches})'
+    elif agent_flag:
+        status = 'ok'
+        detail = f'Agent Mode ON ({sudo_note}); WAN-deny firewall active (inotify watches={watches})'
+    else:
+        status = 'info'
+        detail = f'Agent Mode OFF ({sudo_note}; inotify watches={watches})'
+    return {'name': 'agent-mode', 'status': status, 'detail': detail}
+
+
+def check_clis():
+    found = [name for name in ('t3', 'codex', 'claude', 'opencode', 'chatgpt', 'git', 'gh') if shutil.which(name)]
+    missing = [name for name in ('t3', 'codex', 'claude', 'opencode', 'git') if not shutil.which(name)]
+    status = 'ok' if 'git' in found else 'warn'
+    detail = 'Present: ' + (', '.join(found) or 'none')
+    if missing:
+        detail += ' | Absent: ' + ', '.join(missing)
+    return {'name': 'toolchain', 'status': status, 'detail': detail}
+
+
+def check_screens():
+    sock = Path(os.environ.get('XDG_RUNTIME_DIR', '/tmp')) / 'code-swarm-spaces/spaced.sock'
+    if not sock.exists():
+        return {'name': 'screens', 'status': 'info', 'detail': 'code-swarm-spaced not running (start on demand)'}
+    rc, out, _ = _cmd(['code-swarm-space', 'list', '--json'], timeout=3)
+    if rc == 0 and out:
+        try:
+            spaces = json.loads(out)
+            return {'name': 'screens', 'status': 'ok', 'detail': f'{len(spaces)} active virtual screen(s)'}
+        except ValueError:
+            pass
+    return {'name': 'screens', 'status': 'warn', 'detail': 'spaced socket present but not responding'}
+
+
+def check_enrollment():
+    summary = Path('/var/lib/code-swarm/enrollment-status.json')
+    if not summary.is_file():
+        return {'name': 'enrollment', 'status': 'info', 'detail': 'No baked enrollment bundle recorded'}
+    try:
+        data = json.loads(summary.read_text(encoding='utf-8'))
+        overall = data.get('overall', 'unknown')
+        items = data.get('items', {})
+        failed = [k for k, v in items.items() if v not in ('installed', 'connected', 'installer-applied')]
+        status = 'ok' if overall == 'complete' and not failed else 'warn'
+        detail = f'overall={overall}; items=' + ', '.join(f'{k}:{v}' for k, v in sorted(items.items()))
+        return {'name': 'enrollment', 'status': status, 'detail': detail}
+    except (OSError, ValueError):
+        return {'name': 'enrollment', 'status': 'warn', 'detail': 'Enrollment status file unreadable'}
+
+
+def run_doctor(now=None):
+    checks = [
+        check_t3(),
+        check_tailscale(now=now),
+        *check_storage_and_memory(),
+        check_agent_mode_and_firewall(),
+        check_clis(),
+        check_screens(),
+        check_enrollment(),
+    ]
+    overall = 'fail' if any(c['status'] == 'fail' for c in checks) else (
+        'warn' if any(c['status'] == 'warn' for c in checks) else 'ok'
+    )
+    return {
+        'generated_at': time.time() if now is None else now,
+        'hostname': socket.gethostname(),
+        'computer_name': read_name() or None,
+        'overall': overall,
+        'checks': checks,
+    }
+
+
+def format_doctor(report, share=False):
+    lines = [
+        f'CodeSwarm Doctor — overall: {report["overall"].upper()}',
+        f'Host: {report["hostname"]}' + (f' ({report["computer_name"]})' if report.get('computer_name') else ''),
+        '',
+    ]
+    for c in report['checks']:
+        lines.append(f'[{c["status"].upper():4s}] {c["name"]:12s} {c["detail"]}')
+    text = '\n'.join(lines) + '\n'
+    if share:
+        text = redact(text)
+        if report.get('hostname'):
+            text = text.replace(report['hostname'], '[REDACTED-HOST]')
+        if report.get('computer_name'):
+            text = text.replace(report['computer_name'], '[REDACTED-NAME]')
+    return text
+
+
+def run_info():
+    versions_file = Path('/usr/share/code-swarm/toolchain-versions.txt')
+    versions = versions_file.read_text(encoding='utf-8').splitlines() if versions_file.is_file() else []
+    enrollment_file = Path('/var/lib/code-swarm/enrollment-status.json')
+    enrollment = None
+    if enrollment_file.is_file():
+        try:
+            enrollment = json.loads(enrollment_file.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            pass
+    return {
+        'computer_name': read_name() or None,
+        'hostname': socket.gethostname(),
+        'agent_mode': Path('/etc/code-swarm/agent-mode').is_file(),
+        'toolchain_versions': versions,
+        'enrollment': enrollment,
+        'history': read_events(limit=15),
+    }
+
+
+def load_guide(topic=None):
+    for candidate in (
+        Path('/usr/share/code-swarm/KNOWN-CATCHES.md'),
+        Path(__file__).resolve().parents[1] / 'docs/KNOWN-CATCHES.md',
+    ):
+        if candidate.is_file():
+            text = candidate.read_text(encoding='utf-8')
+            if not topic:
+                return text
+            needle = topic.lower()
+            sections = re.split(r'(?m)^(?=## )', text)
+            matched = [s for s in sections if needle in s.lower()]
+            return ''.join(matched) if matched else f'No guide entries matched "{topic}".\n'
+    return 'Offline guide not installed (/usr/share/code-swarm/KNOWN-CATCHES.md missing).\n'
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest='command', required=True)
+    p_info = sub.add_parser('info', help='Show system identity, toolchain, and history')
+    p_info.add_argument('--json', action='store_true')
+
+    p_doc = sub.add_parser('doctor', help='Run read-only health diagnostics')
+    p_doc.add_argument('--json', action='store_true')
+    p_doc.add_argument('--share', action='store_true', help='Redact hostnames, IPs, and secrets for issue sharing')
+
+    p_guide = sub.add_parser('guide', help='Read offline known-catches guide')
+    p_guide.add_argument('topic', nargs='?')
+
+    p_tools = sub.add_parser('update-tools', help='Check or apply hash-verified CLI tool updates')
+    p_tools.add_argument('extra', nargs=argparse.REMAINDER)
+
+    args = parser.parse_args()
+    if args.command == 'info':
+        data = run_info()
+        if args.json:
+            print(json.dumps(data, indent=2))
+            return
+        print(f'CodeSwarm OS — {data["computer_name"] or data["hostname"]}')
+        print(f'Hostname:   {data["hostname"]}')
+        print(f'Agent Mode: {"ON" if data["agent_mode"] else "OFF"}')
+        if data['toolchain_versions']:
+            print('Toolchain:')
+            for line in data['toolchain_versions']:
+                print('  ' + line)
+        if data['enrollment']:
+            print(f'Enrollment: {data["enrollment"].get("overall")} (box_id={data["enrollment"].get("box_id")})')
+        if data['history']:
+            print('Recent history:')
+            for ev in data['history'][-10:]:
+                ts = datetime.fromtimestamp(ev.get('ts', 0), tz=timezone.utc).strftime('%Y-%m-%d %H:%M UTC')
+                print(f'  {ts}  {ev.get("event")}  {json.dumps({k: v for k, v in ev.items() if k not in ("ts", "event")})}')
+    elif args.command == 'doctor':
+        report = run_doctor()
+        if args.json:
+            text = json.dumps(report, indent=2)
+            print(redact(text) if args.share else text)
+        else:
+            print(format_doctor(report, share=args.share), end='')
+        raise SystemExit(1 if report['overall'] == 'fail' else 0)
+    elif args.command == 'guide':
+        print(load_guide(args.topic), end='')
+    elif args.command == 'update-tools':
+        helper = shutil.which('code-swarm-update-tools') or str(Path(__file__).resolve().with_name('code-swarm-update-tools'))
+        cmd = [helper] + (args.extra or ['check'])
+        raise SystemExit(subprocess.run(cmd).returncode)
+
+
+if __name__ == '__main__':
+    main()

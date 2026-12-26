@@ -1,0 +1,208 @@
+#!/usr/bin/python3
+"""Zero-dependency MCP stdio server scoped strictly to the session's virtual display.
+
+Tools: screen_info, screenshot, click, type, key, drag (two-step for Openbox).
+Requires a live virtual display registered to this user.
+"""
+import base64
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+
+KEY_RE = re.compile(r'^[A-Za-z0-9_+:-]{1,64}$')
+MAX_TYPE_LEN = 2048
+
+
+def require_managed_space(display):
+    sid = os.environ.get('CODE_SWARM_SPACE_ID', '')
+    runtime = Path(os.environ.get('XDG_RUNTIME_DIR') or f'/tmp/codeswarm-uid-{os.getuid()}')
+    directory = runtime / 'code-swarm-spaces'
+    if not re.fullmatch('sp-[a-f0-9]{8}', sid):
+        raise ValueError('Run inside code-swarm-space.')
+    authority = directory / sid / 'Xauthority'
+    if (os.environ.get('XAUTHORITY') != str(authority) or authority.is_symlink()
+            or not authority.is_file() or authority.stat().st_uid != os.getuid()
+            or authority.stat().st_mode & 0o077 or directory.stat().st_uid != os.getuid()
+            or directory.stat().st_mode & 0o077):
+        raise ValueError('Invalid virtual screen authority.')
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+        conn.settimeout(3)
+        conn.connect(str(directory / 'spaced.sock'))
+        conn.sendall(b'{"action":"list"}\n')
+        with conn.makefile('rb') as stream:
+            data = json.loads(stream.readline(65537))
+    if not data.get('ok') or not any(
+        s['id'] == sid and s['display'] == display and s['xauthority'] == str(authority)
+        for s in data.get('spaces', [])
+    ):
+        raise ValueError('Virtual display is no longer managed.')
+
+
+def target_display():
+    disp = os.environ.get('DISPLAY', '')
+    if not re.fullmatch(r':[2-4][0-9]', disp):
+        raise ValueError('Refusing unmanaged display ' + disp + '. Use a virtual screen.')
+    require_managed_space(disp)
+    return disp
+
+
+def _x_env():
+    disp = target_display()
+    env = dict(os.environ, DISPLAY=disp)
+    return disp, env
+
+
+def tool_screen_info(_args):
+    disp, env = _x_env()
+    width = height = None
+    if shutil.which('xdpyinfo'):
+        r = subprocess.run(['xdpyinfo'], env=env, capture_output=True, text=True, timeout=5)
+        m = re.search(r'dimensions:\s+(\d+)x(\d+)\s+pixels', r.stdout)
+        if m:
+            width, height = int(m.group(1)), int(m.group(2))
+    return {'content': [{'type': 'text', 'text': json.dumps({
+        'display': disp,
+        'space_id': os.environ.get('CODE_SWARM_SPACE_ID'),
+        'width': width,
+        'height': height,
+    })}]}
+
+
+def tool_screenshot(_args):
+    disp, env = _x_env()
+    with tempfile.TemporaryDirectory(prefix='cs-shot-') as tmp:
+        out = Path(tmp) / 'screen.png'
+        if shutil.which('import'):
+            subprocess.run(['import', '-window', 'root', str(out)], env=env, check=True, timeout=10)
+        elif shutil.which('scrot'):
+            subprocess.run(['scrot', str(out)], env=env, check=True, timeout=10)
+        else:
+            raise RuntimeError('Neither ImageMagick `import` nor `scrot` is installed.')
+        encoded = base64.b64encode(out.read_bytes()).decode('ascii')
+    return {'content': [{'type': 'image', 'data': encoded, 'mimeType': 'image/png'}]}
+
+
+def _require_int(args, key, lo=0, hi=8192):
+    val = args.get(key)
+    if type(val) is not int or not (lo <= val <= hi):
+        raise ValueError(f'{key} must be an integer in [{lo}, {hi}].')
+    return val
+
+
+def tool_click(args):
+    _, env = _x_env()
+    x = _require_int(args, 'x')
+    y = _require_int(args, 'y')
+    button = _require_int({'b': args.get('button', 1)}, 'b', 1, 3)
+    subprocess.run(['xdotool', 'mousemove', '--sync', str(x), str(y), 'click', str(button)],
+                   env=env, check=True, timeout=10)
+    return {'content': [{'type': 'text', 'text': f'Clicked ({x}, {y}) button {button}'}]}
+
+
+def tool_type(args):
+    _, env = _x_env()
+    text = args.get('text')
+    if not isinstance(text, str) or not (1 <= len(text) <= MAX_TYPE_LEN) or '\x00' in text:
+        raise ValueError(f'text must be 1..{MAX_TYPE_LEN} characters without NUL bytes.')
+    subprocess.run(['xdotool', 'type', '--clearmodifiers', '--delay', '12', '--', text],
+                   env=env, check=True, timeout=30)
+    return {'content': [{'type': 'text', 'text': f'Typed {len(text)} characters'}]}
+
+
+def tool_key(args):
+    _, env = _x_env()
+    combo = args.get('key')
+    if not isinstance(combo, str) or not KEY_RE.fullmatch(combo):
+        raise ValueError('Invalid X11 key specification.')
+    subprocess.run(['xdotool', 'key', '--clearmodifiers', combo], env=env, check=True, timeout=10)
+    return {'content': [{'type': 'text', 'text': f'Pressed {combo}'}]}
+
+
+def tool_drag(args):
+    """Two-step drag with intermediate move so Openbox registers drag start cleanly."""
+    _, env = _x_env()
+    x1 = _require_int(args, 'x1')
+    y1 = _require_int(args, 'y1')
+    x2 = _require_int(args, 'x2')
+    y2 = _require_int(args, 'y2')
+    mid_x = (x1 + x2) // 2
+    mid_y = (y1 + y2) // 2
+    subprocess.run(
+        ['xdotool',
+         'mousemove', '--sync', str(x1), str(y1),
+         'mousedown', '1',
+         'mousemove', '--sync', str(mid_x), str(mid_y),
+         'mousemove', '--sync', str(x2), str(y2),
+         'mouseup', '1'],
+        env=env, check=True, timeout=15,
+    )
+    return {'content': [{'type': 'text', 'text': f'Dragged ({x1},{y1}) -> ({x2},{y2})'}]}
+
+
+TOOLS = [
+    {'name': 'screen_info', 'description': 'Return virtual display name, space ID, and dimensions.', 'inputSchema': {'type': 'object', 'properties': {}}},
+    {'name': 'screenshot', 'description': 'Capture a PNG screenshot of the session virtual display.', 'inputSchema': {'type': 'object', 'properties': {}}},
+    {'name': 'click', 'description': 'Click at (x, y) on the session virtual display.', 'inputSchema': {'type': 'object', 'required': ['x', 'y'], 'properties': {'x': {'type': 'integer'}, 'y': {'type': 'integer'}, 'button': {'type': 'integer', 'default': 1}}}},
+    {'name': 'type', 'description': 'Type literal text into the focused window on the session virtual display.', 'inputSchema': {'type': 'object', 'required': ['text'], 'properties': {'text': {'type': 'string'}}}},
+    {'name': 'key', 'description': 'Press an X11 key or combination (e.g. Return, ctrl+l, Escape).', 'inputSchema': {'type': 'object', 'required': ['key'], 'properties': {'key': {'type': 'string'}}}},
+    {'name': 'drag', 'description': 'Two-step mouse drag from (x1, y1) to (x2, y2).', 'inputSchema': {'type': 'object', 'required': ['x1', 'y1', 'x2', 'y2'], 'properties': {'x1': {'type': 'integer'}, 'y1': {'type': 'integer'}, 'x2': {'type': 'integer'}, 'y2': {'type': 'integer'}}}},
+]
+
+DISPATCH = {
+    'screen_info': tool_screen_info,
+    'screenshot': tool_screenshot,
+    'click': tool_click,
+    'type': tool_type,
+    'key': tool_key,
+    'drag': tool_drag,
+}
+
+
+def handle_rpc(msg):
+    method = msg.get('method')
+    req_id = msg.get('id')
+    if method == 'initialize':
+        return {'jsonrpc': '2.0', 'id': req_id, 'result': {
+            'protocolVersion': '2024-11-05',
+            'serverInfo': {'name': 'code-swarm-desktop-mcp', 'version': '1.0.0'},
+            'capabilities': {'tools': {}},
+        }}
+    if method == 'notifications/initialized':
+        return None
+    if method == 'tools/list':
+        return {'jsonrpc': '2.0', 'id': req_id, 'result': {'tools': TOOLS}}
+    if method == 'tools/call':
+        params = msg.get('params') or {}
+        fn = DISPATCH.get(params.get('name'))
+        if not fn:
+            return {'jsonrpc': '2.0', 'id': req_id, 'error': {'code': -32601, 'message': 'Unknown tool'}}
+        try:
+            return {'jsonrpc': '2.0', 'id': req_id, 'result': fn(params.get('arguments') or {})}
+        except Exception as exc:
+            return {'jsonrpc': '2.0', 'id': req_id, 'result': {'isError': True, 'content': [{'type': 'text', 'text': str(exc)}]}}
+    return {'jsonrpc': '2.0', 'id': req_id, 'error': {'code': -32601, 'message': 'Method not found'}}
+
+
+def main():
+    for line in sys.stdin:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            msg = json.loads(line)
+        except ValueError:
+            continue
+        resp = handle_rpc(msg)
+        if resp is not None:
+            sys.stdout.write(json.dumps(resp) + '\n')
+            sys.stdout.flush()
+
+
+if __name__ == '__main__':
+    main()

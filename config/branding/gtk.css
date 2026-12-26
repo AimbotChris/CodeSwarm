@@ -1,0 +1,29 @@
+/* CodeSwarm login and native GTK controls. No external theme engine. */
+@define-color theme_bg_color #101010;
+@define-color theme_fg_color #eeeeee;
+@define-color theme_base_color #1e1e1e;
+@define-color theme_text_color #eeeeee;
+@define-color theme_selected_bg_color #3b4e73;
+@define-color theme_selected_fg_color #ffffff;
+* { font-family: "DejaVu Sans"; font-size: 11pt; }
+window, dialog, .background, box, grid, viewport, scrolledwindow { background-color: #101010; color: #eeeeee; }
+label { color: #eeeeee; }
+button, entry, combobox > box > button.combo, spinbutton { background-image: none; background-color: #1e1e1e; color: #eeeeee; border: 1px solid #414141; border-radius: 4px; padding: 6px 12px; }
+dialog button, #login_window button, #login_window entry { padding: 10px 14px; }
+toolbar button, headerbar button, .titlebutton, combobox button { padding: 4px 8px; }
+button:hover, menuitem:hover { background-color: #303030; }
+button:active { background-color: #404040; }
+button:focus, entry:focus, combobox:focus { border-color: #9bbcff; }
+menu, popover { background-color: #181818; color: #eeeeee; border: 1px solid #414141; padding: 4px; }
+menuitem { padding: 6px 12px; color: #eeeeee; }
+treeview.view, textview text, list { background-color: #161616; color: #eeeeee; }
+treeview.view:selected, list row:selected { background-color: #3b4e73; color: #ffffff; }
+notebook header { background-color: #161616; border-bottom: 1px solid #414141; }
+notebook tab { background-color: #1e1e1e; color: #b5b5b5; padding: 6px 12px; }
+notebook tab:checked { background-color: #101010; color: #eeeeee; border-bottom: 2px solid #9bbcff; }
+headerbar { background-image: none; background-color: #181818; color: #eeeeee; border-bottom: 1px solid #414141; }
+scrollbar trough { background-color: #101010; }
+scrollbar slider { background-color: #414141; min-width: 8px; min-height: 8px; border-radius: 4px; }
+checkbutton, radiobutton { color: #eeeeee; padding: 4px; }
+*:disabled { color: #858585; }
+selection { background-color: #3b4e73; color: #ffffff; }

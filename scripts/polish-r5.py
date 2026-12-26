@@ -4,11 +4,10 @@ import shutil
 root=Path('/work/build')
 def put(path,text,mode=0o644):
  p=root/'config/includes.chroot'/path;p.parent.mkdir(parents=True,exist_ok=True);p.write_text(text);p.chmod(mode)
-for name in ['code-swarm-session','code-swarm-home','code-swarm-status','code-swarm-status-broker']:
+for name in ['code-swarm-status','code-swarm-status-broker']:
  put('usr/local/bin/'+name,Path('/work/product',name).read_text(),0o755)
 put('usr/local/sbin/code-swarm-remote-setup',Path('/work/product/code-swarm-remote-setup').read_text(),0o755)
-put('usr/share/code-swarm/REMOTE-ACCESS.md',Path('/work/product/REMOTE-ACCESS.md').read_text())
-for name in ['server.py','static/index.html','static/app.js','static/state.js','static/style.css','static/brand.svg','offline-inventory.html','README.md']:
+for name in ['offline-inventory.html','README.md']:
  put('usr/share/code-swarm/fleet/'+name,Path('/work/fleet',name).read_text())
 brand=root/'config/includes.chroot/usr/share/code-swarm/brand';brand.mkdir(parents=True,exist_ok=True)
 for name in ['code-swarm-mark.svg','code-swarm-mark.png']:shutil.copy2(Path('/work/brand',name),brand/name)

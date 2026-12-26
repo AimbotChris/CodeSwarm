@@ -58,6 +58,10 @@ class WorkflowTests(unittest.TestCase):
         with patch.object(pair['os'], 'geteuid', return_value=0):
             with self.assertRaises(SystemExit):
                 pair['pair_command']()
+            with patch.object(pair['subprocess'], 'run') as run_cmd:
+                with self.assertRaises(SystemExit):
+                    pair['main']()
+                run_cmd.assert_not_called()
 
     def test_launches_use_provider_auth_without_shell_or_privilege(self):
         for name, expected in [('codex', ['codex', 'login']), ('claude', ['claude', 'auth', 'login']),

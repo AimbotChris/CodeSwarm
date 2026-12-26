@@ -47,7 +47,12 @@ def state(status, message, url=None):
     write(STATE, json.dumps(dict(state=status, message=message, url=url)), 0o644)
 
 def stop():
-    run('/usr/bin/systemctl', 'stop', *SERVICES)
+    subprocess.run(['/usr/bin/systemctl', 'stop', *SERVICES], check=False, capture_output=True, timeout=30)
+
+def services_active():
+    result = subprocess.run(['/usr/bin/systemctl', 'is-active', 'nginx.service', *SERVICES],
+                            check=False, capture_output=True, timeout=15)
+    return result.returncode == 0 and result.stdout.splitlines() == [b'active'] * (1 + len(SERVICES))
 
 def reconcile():
     if not (CONFIG / 'automatic').exists() or not (CONFIG / 'enabled').exists():
@@ -63,13 +68,18 @@ def reconcile():
         route = route_state(config, host)
         if route == 'conflict':
             stop(); state('attention', 'An existing Serve or Funnel configuration needs review. Desktop sharing is stopped.'); return
+        route_changed = False
         if route == 'missing':
             run('/usr/bin/tailscale', 'serve', '--bg', '--https=443', TARGET)
             config = json.loads(run('/usr/bin/tailscale', 'serve', 'status', '--json').stdout)
             if route_state(config, host) != 'owned':
                 raise ValueError('The private desktop route could not be verified.')
-        run('/usr/sbin/nginx', '-t')
-        run('/usr/bin/systemctl', 'start', 'nginx.service', *SERVICES)
+            route_changed = True
+        if route_changed or not services_active():
+            run('/usr/sbin/nginx', '-t')
+            run('/usr/bin/systemctl', 'start', 'nginx.service', *SERVICES)
+            if not services_active():
+                raise ValueError('Desktop services are not all active.')
         state('on', 'Private desktop services are running. Sign in with your desktop web password.', 'https://' + host + '/')
     except (OSError, ValueError, subprocess.SubprocessError):
         stop()
@@ -92,6 +102,9 @@ def enable(account, password):
     CONFIG.mkdir(mode=0o755, parents=True, exist_ok=True)
     if CONFIG.is_symlink(): raise ValueError('Remote configuration must be a real directory.')
     group = pwd.getpwnam('www-data').pw_gid
+    # Keep directory traversable so owner/status-broker can read 0644 flags; secrets stay 0640/0600.
+    os.chown(CONFIG, 0, group)
+    os.chmod(CONFIG, 0o755)
     # Credentials never appear in argv, process logs, the source bundle, or the URL.
     web = run('/usr/bin/htpasswd', '-niB', account.pw_name, input=(password + '\n').encode()).stdout
     vnc = secrets.token_urlsafe(12)[:8]

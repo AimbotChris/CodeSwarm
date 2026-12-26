@@ -1,101 +1,419 @@
 #!/usr/bin/python3
-"""Visible local recovery UI; never claims enrollment, approval or job idleness."""
+"""Minimal native Home and resumable setup. Service state is not account readiness."""
+import json
+import os
+from pathlib import Path
+import queue
+import shutil
+import subprocess
+import threading
 import tkinter as tk
 from tkinter import ttk
-import subprocess,os,pathlib,threading,shutil,runpy
-root=tk.Tk();root.title('Code Swarm OS — Home and recovery');root.geometry('760x820+30+30')
-root.configure(bg='#14252b');root.option_add('*Font',('DejaVu Sans',11))
-has_t3=bool(shutil.which('t3'))
-has_chatgpt=bool(shutil.which('chatgpt'))
-frame=ttk.Frame(root,padding=24);frame.pack(fill='both',expand=True)
-brandrow=ttk.Frame(frame);brandrow.pack(anchor='w')
-try:
- logo=tk.PhotoImage(file='/usr/share/code-swarm/brand/code-swarm-mark.png')
- ttk.Label(brandrow,image=logo).pack(side='left',padx=(0,12))
- root.iconphoto(True,logo)
-except tk.TclError: pass
-ttk.Label(brandrow,text='Code Swarm',font=('DejaVu Sans',24,'bold')).pack(side='left')
-ttk.Label(brandrow,text=' OS',foreground='#9b6500',font=('DejaVu Sans',14,'bold')).pack(side='left')
-ttk.Label(frame,text='Your coding workspace • Powered by Debian 13',padding=(0,8)).pack(anchor='w')
-ttk.Button(frame,text='Workflows — T3 Code and other tools',command=lambda:launch(['/usr/local/bin/code-swarm-workflow'])).pack(anchor='w',pady=4)
-identity=runpy.run_path('/usr/local/libexec/code-swarm-name-helper')
-computer_name=tk.StringVar(value=identity['read_name']() or 'Name this computer')
-ttk.Button(frame,textvariable=computer_name,command=lambda:launch(['/usr/local/bin/code-swarm-name'])).pack(anchor='w',pady=4)
-status=tk.StringVar(value='Opening your startup workflow.'+(' T3 Code stays on this computer until you pair another device.' if has_t3 else ''))
-ttk.Label(frame,textvariable=status,wraplength=680,padding=(0,16)).pack(anchor='w')
-def launch(args): subprocess.Popen(args,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-def start_t3():launch(['/usr/local/bin/code-swarm-t3-open'])
-def pair_t3():launch(['xterm','-hold','-T','Code Swarm OS — pair T3','-e','/usr/local/bin/code-swarm-t3-pair'])
-def start_chatgpt():
- subprocess.run(['systemctl','--user','reset-failed','codex-desktop'],capture_output=True)
- launch(['systemctl','--user','start','codex-desktop'])
-row=ttk.Frame(frame);row.pack(fill='x',pady=5)
-for text,fn,shown in [('Open T3',start_t3,has_t3),('Pair T3',pair_t3,has_t3),('Open browser',lambda:launch(['firefox-esr']),True),('Recovery terminal',lambda:launch(['xterm']),True)]:
- if shown:ttk.Button(row,text=text,command=fn).pack(side='left',padx=(0,8))
-def details():
- units='-u code-swarm-t3' if has_t3 else '-u codex-desktop'
- if has_t3 and has_chatgpt:units='-u code-swarm-t3 -u codex-desktop'
- launch(['xterm','-T','Code Swarm OS — diagnostics','-e','sh','-c','journalctl --user '+units+' -n 60 --no-pager; printf "\\nPress Enter to close."; read answer'])
-row=ttk.Frame(frame);row.pack(fill='x',pady=10)
-for text,fn,shown in [('Show startup log',details,has_t3 or has_chatgpt),('Stop T3',lambda:launch(['systemctl','--user','stop','code-swarm-t3']),has_t3),('Start ChatGPT',start_chatgpt,has_chatgpt),('Stop ChatGPT',lambda:launch(['systemctl','--user','stop','codex-desktop']),has_chatgpt),('Log out',lambda:launch(['openbox','--exit']),True)]:
- if shown:ttk.Button(row,text=text,command=fn).pack(side='left',padx=(0,8))
-ttk.Separator(frame).pack(fill='x',pady=12)
-ttk.Label(frame,text='Updates and remote access',font=('DejaVu Sans',14,'bold')).pack(anchor='w')
-access=tk.StringVar(value='Checking local configuration…')
-ttk.Label(frame,textvariable=access,wraplength=680,padding=(0,12)).pack(anchor='w')
-def fleet():
- launch(['systemctl','--user','start','code-swarm-fleet'])
- root.after(1200,lambda:launch(['firefox-esr','http://127.0.0.1:8765']))
-ttk.Button(frame,text='Connect Tailscale',command=lambda:launch(['/usr/local/bin/code-swarm-connect'])).pack(anchor='w',pady=4)
-ttk.Button(frame,text='Open Workers management',command=fleet).pack(anchor='w',pady=4)
-def remote_guide():
- window=tk.Toplevel(root);window.title('Code Swarm OS — remote access setup');window.geometry('760x580')
- text=tk.Text(window,wrap='word',padx=18,pady=18,font=('DejaVu Sans',11))
- scroll=ttk.Scrollbar(window,command=text.yview);scroll.pack(side='right',fill='y');text.configure(yscrollcommand=scroll.set);text.pack(fill='both',expand=True)
- try:text.insert('1.0',pathlib.Path('/usr/share/code-swarm/REMOTE-ACCESS.md').read_text())
- except OSError:text.insert('1.0','Setup guide unavailable. Remote services remain disabled.')
- text.configure(state='disabled');text.focus_set();window.bind('<Escape>',lambda e:window.destroy())
-ttk.Button(frame,text='Private desktop setup',command=lambda:launch(['/usr/local/bin/code-swarm-desktop-setup'])).pack(anchor='w',pady=4)
-ttk.Button(frame,text='Check and install updates',command=lambda:launch(['/usr/local/bin/code-swarm-updates'])).pack(anchor='w',pady=4)
-ttk.Button(frame,text='Software inventory and update coverage',command=lambda:launch(['xterm','-T','Code Swarm OS — update coverage','-e','sh','-c','code-swarm-inventory; printf "\\nPress Enter to close."; read answer'])).pack(anchor='w')
-ttk.Label(frame,text='Use Workflows to open tools, sign in, and choose what opens at login.'+('\nPair T3 after Tailscale enrollment. That uses port 8443 and leaves the desktop share on port 443.' if has_t3 else '')+('\nFor ChatGPT startup issues, check the keyring prompt or view its startup log.' if has_chatgpt else ''),wraplength=680,padding=(0,16)).pack(anchor='w')
-def service_line(unit,running_comm,stopped_text,running_text):
- try:raw=subprocess.check_output(['systemctl','--user','show',unit,'-p','ActiveState','-p','NRestarts','-p','MainPID'],text=True,timeout=2)
- except (OSError,subprocess.SubprocessError):return None
- vals=dict(line.split('=',1) for line in raw.splitlines() if '=' in line)
- phase=stopped_text
- try:
-  if pathlib.Path('/proc',vals.get('MainPID','0'),'comm').read_text().strip()==running_comm:phase=running_text
- except OSError:pass
- return phase+'\nService: '+vals.get('ActiveState','unknown')+' · crash restarts: '+vals.get('NRestarts','?')
-def refresh():
- computer_name.set('Computer name: '+(identity['read_name']() or 'Choose a name'))
- try:
-  disk=shutil.disk_usage(pathlib.Path.home())
-  try:
-   remote='Remote access approved locally; see Workers for verified status.' if pathlib.Path('/etc/codex-remote/enabled').exists() else 'Remote access is off. Open Private desktop setup to approve automatic sharing.'
-  except PermissionError:remote='Remote status is protected. Open the setup guide; Workers verifies configured access.'
-  access.set('Updates: owner-approved maintenance; assistant enrollment requires separate setup.\n'+remote+'\nDisk free: %.1f GiB%s. App recovery detects crashes, not hangs or idle jobs.'%(disk.free/2**30,' — LOW SPACE' if disk.free<5*2**30 else ''))
-  lines=[]
-  if has_t3:
-   phase=service_line('code-swarm-t3','t3','T3 Code is stopped. Choose Open T3 to start it.','T3 Code is running on this computer.')
-   if phase:lines.append(phase)
-  if has_chatgpt:
-   phase=service_line('codex-desktop','ChatGPT','ChatGPT is stopped.','ChatGPT is running.')
-   phasefile=pathlib.Path.home()/'.local/state/code-swarm/launch-status'
-   if phasefile.exists():phase=phasefile.read_text().strip()
-   if phase:lines.append(phase)
-  status.set('\n'.join(lines) if lines else 'Choose Workflows to open your tools or change what opens at login.')
- except Exception:status.set('Session service unavailable. Open Recovery terminal or the startup log.')
- root.after(5000,refresh)
-def mapped(event):
- if event.widget is root and root.winfo_viewable():
-  ready=os.environ.get('CODE_SWARM_HOME_READY')
-  if ready:
-   try:
-    fd=os.open(ready,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600);os.write(fd,b'Home mapped\n');os.close(fd)
-   except FileExistsError:pass
-root.bind('<Map>',mapped)
-if not identity['read_name']():root.after(2500,lambda:launch(['/usr/local/bin/code-swarm-name']))
-root.after(1500,refresh)
-root.mainloop()
+from codeswarm_identity import read_name as _read_computer_name
+from codeswarm_ui import apply_theme
+
+from codeswarm_setup import read_setup, save_setup
+import re
+import time
+
+STEPS = (
+    ('Name this computer', 'Choose a name you will recognize. Next, connect from your main computer before signing into coding tools.', 'Choose a name', 'code-swarm-name'),
+    ('Get online', 'Connect an Ethernet cable or choose a Wi-Fi network. If Ethernet is unavailable, use Wi-Fi before joining Tailscale. You can also skip this step to work offline.', 'Set up Wi-Fi or Ethernet', 'code-swarm-network'),
+    ('Connect to Tailscale', 'Join your private network. Use the approval link or scan the QR code with a device already signed into Tailscale.', 'Connect Tailscale', 'code-swarm-connect'),
+    ('Open your remote desktop', 'Approve private desktop sharing, then open the link on your main computer. You can finish setup there with copy and paste.', 'Set up desktop access', 'code-swarm-desktop-setup'),
+    ('Set up your tools', 'From your remote desktop, use Paste text → Type into field to enter long passwords. Open a tool, sign in, and choose what opens at login.', 'Open tools and sign in', 'code-swarm-workflow'),
+)
+
+
+def connection_status():
+    network = 'Tailscale status unavailable'
+    connected = False
+    try:
+        result = subprocess.run(['/usr/bin/tailscale', 'status', '--json'], capture_output=True, text=True, timeout=3)
+        connected = result.returncode == 0 and json.loads(result.stdout).get('BackendState') == 'Running'
+        network = 'Tailscale connected' if connected else 'Connect Tailscale to continue remotely'
+    except (OSError, ValueError, AttributeError, subprocess.SubprocessError):
+        pass
+    desktop, url = 'Desktop sharing is off', ''
+    try:
+        path = Path('/run/code-swarm-remote.json')
+        data = json.loads(path.read_text())
+        fresh = 0 <= time.time() - path.stat().st_mtime < 90
+        if connected and fresh and data.get('state') == 'on':
+            candidate = data.get('url', '')
+            if isinstance(candidate, str) and re.fullmatch(r'https://[a-zA-Z0-9.-]+\.ts\.net/', candidate):
+                url = candidate
+                desktop = 'Desktop service running · open the link to test your connection'
+        elif data.get('state') in ('attention', 'waiting'):
+            desktop = 'Desktop needs attention · open desktop setup to retry'
+        elif data.get('state') == 'on':
+            desktop = 'Waiting for a current desktop connection status'
+    except (OSError, ValueError, AttributeError):
+        pass
+    return connected, network, desktop, url
+
+
+def read_name():
+    return _read_computer_name() or 'Your computer'
+
+
+_UNIT_LABELS = {
+    'active': 'Service running', 'inactive': 'Stopped', 'failed': 'Needs attention',
+    'activating': 'Starting', 'deactivating': 'Stopping',
+}
+
+
+def service_status(unit):
+    try:
+        result = subprocess.run(['systemctl', '--user', 'is-active', unit], capture_output=True, text=True, timeout=3)
+        return _UNIT_LABELS.get(result.stdout.strip(), 'Status unavailable')
+    except (OSError, subprocess.SubprocessError):
+        return 'Status unavailable'
+
+
+def services_status(units):
+    if len(units) == 1:
+        return [service_status(units[0])]
+    try:
+        result = subprocess.run(['systemctl', '--user', 'is-active', *units], capture_output=True, text=True, timeout=3)
+        states = [line.strip() for line in result.stdout.splitlines()]
+        if len(states) == len(units):
+            return [_UNIT_LABELS.get(state, 'Status unavailable') for state in states]
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return ['Status unavailable'] * len(units)
+
+
+def snapshot():
+    rows = []
+    present = [(label, unit) for binary, label, unit in [('t3', 'T3 Code', 'code-swarm-t3'), ('chatgpt', 'ChatGPT', 'codex-desktop')]
+               if shutil.which(binary)]
+    if present:
+        statuses = services_status([unit for _, unit in present])
+        rows.extend(zip([label for label, _ in present], statuses))
+    else:
+        rows.append(('Coding tools', 'Open Tools to choose a workflow'))
+    try:
+        approved = Path('/etc/codex-remote/enabled').exists()
+        remote = 'Approved locally · connection not verified' if approved else 'Off · enable in Settings'
+    except OSError:
+        remote = 'Status unavailable'
+    rows.append(('Desktop sharing', remote))
+    try:
+        free = shutil.disk_usage(Path.home()).free / 2**30
+        rows.append(('Storage', f'{free:.1f} GiB free' + (' · Low space' if free < 5 else '')))
+    except OSError:
+        rows.append(('Storage', 'Status unavailable'))
+    return read_name(), rows
+
+
+class Home:
+    def __init__(self, root, preview=False):
+        self.root, self.preview = root, preview
+        self.step = read_setup()
+        self.events = queue.Queue()
+        self.service_events = queue.Queue()
+        self.children = []
+        self._rendered_rows = None
+        self.refresh_busy = False
+        self.service_busy = 0
+        self.connected = False
+        self.desktop_url = tk.StringVar()
+        self.connection_message = tk.StringVar(value='Checking private access…')
+        self.page = ''
+        self.name = tk.StringVar(value='Your computer')
+        self.notice = tk.StringVar()
+        root.title('Code Swarm OS')
+        root.geometry('860x690')
+        root.minsize(700, 620)
+        apply_theme(root)
+        shell = ttk.Frame(root, padding=20)
+        shell.pack(fill='both', expand=True)
+        header = ttk.Frame(shell); header.pack(fill='x', pady=(0, 20))
+        logo_path = Path('/usr/share/code-swarm/brand/code-swarm-mark-dark.png')
+        if not logo_path.exists():
+            logo_path = Path(__file__).resolve().parent.parent / 'brand/code-swarm-mark-dark.png'
+        try:
+            self.logo = tk.PhotoImage(file=str(logo_path)).subsample(2, 2)
+            ttk.Label(header, image=self.logo).pack(side='left', padx=(0, 12))
+            root.iconphoto(True, self.logo)
+        except tk.TclError:
+            pass
+        ttk.Label(header, text='Code Swarm', font=('DejaVu Sans', 16, 'bold')).pack(side='left')
+        self.nav = []
+        for name in ('Home', 'Settings', 'Help'):
+            button = ttk.Button(header, text=name, width=7, command=lambda p=name: self.show(p))
+            button.pack(side='left', padx=(12, 0)); self.nav.append(button)
+        content = ttk.Frame(shell)
+        canvas = tk.Canvas(content, highlightthickness=0, borderwidth=0)
+        scroll = ttk.Scrollbar(content, orient='vertical', command=canvas.yview)
+        canvas.configure(yscrollcommand=scroll.set)
+        canvas.pack(side='left', fill='both', expand=True)
+        scroll.pack(side='right', fill='y')
+        self.body = ttk.Frame(canvas)
+        window = canvas.create_window(0, 0, window=self.body, anchor='nw')
+        self.body.bind('<Configure>', lambda e: canvas.configure(scrollregion=canvas.bbox('all')))
+        canvas.bind('<Configure>', lambda e: canvas.itemconfigure(window, width=e.width))
+        canvas.bind_all('<Button-4>', lambda e: canvas.yview_scroll(-1, 'units'))
+        canvas.bind_all('<Button-5>', lambda e: canvas.yview_scroll(1, 'units'))
+        canvas.bind_all('<MouseWheel>', lambda e: canvas.yview_scroll(-1 if e.delta > 0 else 1, 'units'))
+        self.canvas = canvas
+        root.bind_all('<FocusIn>', self.reveal_focus, add='+')
+        ttk.Label(shell, textvariable=self.notice, style='Muted.TLabel', wraplength=630).pack(anchor='w', pady=(8, 0))
+        footer = ttk.Frame(shell); footer.pack(side='bottom', fill='x', pady=(12, 0))
+        ttk.Label(footer, text='Code Swarm OS · Built on Debian', style='Muted.TLabel').pack(side='left')
+        ttk.Button(footer, text='Log out', command=lambda: self.launch(['openbox', '--exit'])).pack(side='right')
+        content.pack(fill='both', expand=True)
+        root.bind('<Map>', self.mapped)
+        self.show('Setup' if self.step < len(STEPS) else 'Home')
+        root.after(100, self.drain)
+        if not preview:
+            root.after(100, self.refresh)
+
+    def reveal_focus(self, event):
+        widget = event.widget
+        if not str(widget).startswith(str(self.body) + '.'):
+            return
+        self.root.update_idletasks()
+        top = widget.winfo_rooty() - self.body.winfo_rooty()
+        height = max(1, self.body.winfo_height())
+        visible_top = self.canvas.canvasy(0)
+        visible_bottom = visible_top + self.canvas.winfo_height()
+        if top < visible_top:
+            self.canvas.yview_moveto(top / height)
+        elif top + widget.winfo_height() > visible_bottom:
+            self.canvas.yview_moveto((top + widget.winfo_height() - self.canvas.winfo_height()) / height)
+
+    def mapped(self, event):
+        if event.widget is self.root and self.root.winfo_viewable():
+            ready = os.environ.get('CODE_SWARM_HOME_READY')
+            if ready and not self.preview:
+                try:
+                    fd = os.open(ready, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                    with os.fdopen(fd, 'w') as stream:
+                        stream.write('Home mapped\n')
+                except OSError:
+                    pass
+
+    def launch(self, args):
+        if self.preview:
+            self.notice.set('Preview only — no programs launched.'); return
+        if args and args[0] == 'systemctl':
+            self.service(args); return
+        self.reap_children()
+        try:
+            self.children.append(subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+            self.notice.set('Opened in a separate window. Return here when you are finished.')
+        except OSError:
+            self.notice.set('Could not open this tool. Try again, or open Help → Terminal.')
+
+    def reap_children(self):
+        self.children[:] = [p for p in self.children if p.poll() is None]
+
+    def service(self, args, then=None):
+        if self.preview:
+            self.notice.set('Preview only — no services changed.'); return
+        self.service_busy = getattr(self, 'service_busy', 0) + 1
+        self.notice.set('Applying service action…')
+        def work():
+            try:
+                result = subprocess.run(args, capture_output=True, timeout=15)
+                success = result.returncode == 0
+            except (OSError, subprocess.SubprocessError):
+                success = False
+            self.service_events.put((success, then))
+        threading.Thread(target=work, daemon=True).start()
+
+    def tool(self, name):
+        self.launch(['/usr/local/bin/' + name])
+
+    def heading(self, title, description):
+        ttk.Label(self.body, text=title, font=('DejaVu Sans', 20, 'bold')).pack(anchor='w', pady=(8, 12))
+        ttk.Label(self.body, text=description, style='Muted.TLabel', wraplength=620).pack(anchor='w', pady=(0, 24))
+
+    def button(self, text, command, primary=False):
+        button = ttk.Button(self.body, text=text, command=command, style='Primary.TButton' if primary else 'TButton')
+        button.pack(fill='x', pady=(0, 10))
+        return button
+
+    def show(self, page):
+        self.page = page
+        self.canvas.yview_moveto(0)
+        for widget in self.body.winfo_children(): widget.destroy()
+        self.notice.set('')
+        if page == 'Setup':
+            if self.step >= len(STEPS):
+                self.step = 0
+            title, description, action, tool = STEPS[self.step]
+            self.heading(title, description)
+            ttk.Label(self.body, text=f'Step {self.step + 1} of {len(STEPS)}', style='Muted.TLabel').pack(anchor='w', pady=(0, 18))
+            self.button(action, lambda: self.tool(tool), True)
+            if self.step in (2, 3):
+                ttk.Label(self.body, textvariable=self.connection_message, style='Muted.TLabel', wraplength=620).pack(anchor='w', pady=8)
+            if self.step == 3:
+                ttk.Entry(self.body, textvariable=self.desktop_url, state='readonly').pack(fill='x', pady=8)
+                self.button('Copy desktop link', self.copy_desktop_link)
+                ttk.Label(self.body, text='On your main computer: connect Tailscale, open this link, then sign in with your desktop web password. In the remote desktop, use Paste text to paste text into the selected field.', style='Muted.TLabel', wraplength=620).pack(anchor='w', pady=8)
+            ttk.Label(self.body, text='Finish in the window that opens, then return here.\nYou can skip remote access to work locally.', style='Muted.TLabel', wraplength=620).pack(anchor='w', pady=(4, 24))
+            row = ttk.Frame(self.body); row.pack(fill='x')
+            if self.step:
+                ttk.Button(row, text='Back', command=lambda: self.advance(-1)).pack(side='left', padx=(0, 10))
+            ttk.Button(row, text='Continue' if self.step < len(STEPS)-1 else 'Finish', command=self.continue_setup).pack(side='left')
+            ttk.Button(row, text='Skip this step', command=self.advance).pack(side='left', padx=10)
+            self.button_later = ttk.Button(self.body, text='Finish later', command=lambda: self.show('Home'))
+            self.button_later.pack(anchor='w', pady=20)
+        elif page == 'Home':
+            self._rendered_rows = None
+            ttk.Label(self.body, textvariable=self.name, font=('DejaVu Sans', 20, 'bold'), wraplength=580).pack(anchor='w', pady=(8, 10))
+            ttk.Label(self.body, text='Your tools run here. Connect remotely when you need them.', style='Muted.TLabel', wraplength=620).pack(anchor='w', pady=(0, 20))
+            self.status_frame = ttk.Frame(self.body); self.status_frame.pack(fill='x', pady=(0, 20))
+            self.render_status(getattr(self, 'rows', [('Status', 'Checking this computer…')]))
+            if shutil.which('t3') or self.preview:
+                self.button('Open T3 Code', lambda: self.tool('code-swarm-t3-open'), True)
+            self.button('Open tools', lambda: self.tool('code-swarm-workflow'))
+            if self.step < len(STEPS):
+                self.button('Continue setup', lambda: self.show('Setup'))
+            ttk.Label(self.body, text='A running service does not confirm account sign-in or active work.', style='Muted.TLabel', wraplength=620).pack(anchor='w', pady=6)
+        elif page == 'Settings':
+            self.heading('Settings', 'Manage this computer and choose how you connect.')
+            for text, name in [('Wi-Fi and Ethernet', 'code-swarm-network'), ('Computer name', 'code-swarm-name'), ('Tools and startup', 'code-swarm-workflow'), ('Agent Mode (unattended & firewall)', 'code-swarm-agent-mode'), ('Check and install updates', 'code-swarm-updates')]:
+                self.button(text, lambda n=name: self.tool(n))
+            self.button('Open Settings in browser', self.open_settings_web)
+            self.button('Remote access', lambda: self.show('Remote'))
+            self.button('Run setup guide again', self.restart_setup)
+        elif page == 'Remote':
+            self.heading('Remote access', 'Connect Wi-Fi or Ethernet, then join Tailscale and choose private access.')
+            self.button('Wi-Fi and Ethernet', lambda: self.tool('code-swarm-network'))
+            self.button('Connect Tailscale', lambda: self.tool('code-swarm-connect'), True)
+            self.button('Private desktop setup', lambda: self.tool('code-swarm-desktop-setup'))
+            if shutil.which('t3') or self.preview:
+                self.button('Pair T3 Code', lambda: self.launch(['xterm', '-hold', '-T', 'Code Swarm — pair T3', '-e', '/usr/local/bin/code-swarm-t3-pair']))
+            self.button('Open Workers management', self.fleet)
+        else:
+            self.heading('Help and recovery', 'Open diagnostics or manage a stopped tool. These actions do not sign you in.')
+            actions = [('Run health check (code-swarm doctor)', lambda: self.launch(['xterm', '-hold', '-T', 'CodeSwarm Doctor', '-e', '/usr/local/bin/code-swarm', 'doctor'])),
+                       ('Open browser', lambda: self.launch(['firefox-esr'])),
+                       ('Open terminal', lambda: self.launch(['xterm'])),
+                       ('View startup logs', self.logs), ('More recovery actions', lambda: self.show_recovery())]
+            for text, command in actions: self.button(text, command)
+        if self.body.winfo_children():
+            self.root.after_idle(lambda: self.nav[0].focus_set())
+
+    def render_status(self, rows):
+        if rows == self._rendered_rows:
+            return
+        self._rendered_rows = list(rows)
+        for widget in self.status_frame.winfo_children(): widget.destroy()
+        for label, value in rows:
+            row = ttk.Frame(self.status_frame); row.pack(fill='x', pady=7)
+            ttk.Label(row, text=label, width=18).pack(side='left', anchor='n')
+            ttk.Label(row, text=value, style='Muted.TLabel', wraplength=420).pack(side='left')
+
+    def advance(self, direction=1):
+        step = min(len(STEPS), max(0, self.step + direction))
+        if not self.preview:
+            try: save_setup(step)
+            except OSError:
+                self.notice.set('Could not save setup progress. Check free space and try again.'); return
+        self.step = step
+        self.show('Home' if step == len(STEPS) else 'Setup')
+
+    def copy_desktop_link(self):
+        if not self.desktop_url.get():
+            self.notice.set('Connect Tailscale and approve desktop sharing first.'); return
+        self.root.clipboard_clear()
+        self.root.clipboard_append(self.desktop_url.get())
+        self.notice.set('Desktop link copied. Open it on your main computer while connected to Tailscale.')
+
+    def continue_setup(self):
+        if not self.preview and self.step == 2 and not self.connected:
+            self.notice.set('Connect Tailscale first, or choose Skip this step to work locally.'); return
+        if not self.preview and self.step == 3 and not self.desktop_url.get():
+            self.notice.set('Approve desktop sharing first, or choose Skip this step to work locally.'); return
+        self.advance()
+
+    def restart_setup(self):
+        if not self.preview:
+            try: save_setup(0)
+            except OSError:
+                self.notice.set('Could not save setup progress.'); return
+        self.step = 0
+        self.show('Setup')
+
+    def logs(self):
+        self.launch(['xterm', '-hold', '-T', 'Code Swarm — startup logs', '-e', 'journalctl', '--user', '-u', 'code-swarm-t3', '-u', 'codex-desktop', '-n', '80', '--no-pager'])
+
+    def show_recovery(self):
+        self.page = 'Recovery'
+        self.canvas.yview_moveto(0)
+        self.notice.set('')
+        for widget in self.body.winfo_children(): widget.destroy()
+        self.heading('Recovery actions', 'Stopping a tool can interrupt its work. Check it before continuing.')
+        for label, unit, binary in [('T3 Code', 'code-swarm-t3', 't3'), ('ChatGPT', 'codex-desktop', 'chatgpt')]:
+            if shutil.which(binary):
+                for action in ('start', 'stop'):
+                    self.button(action.title() + ' ' + label, lambda a=action, u=unit: self.launch(['systemctl', '--user', a, u]))
+        self.button('Open Workers management', self.fleet)
+        self.button('Software inventory', lambda: self.launch(['xterm', '-hold', '-e', 'code-swarm-inventory']))
+
+    def fleet(self):
+        self.service(['systemctl', '--user', 'start', 'code-swarm-fleet'],
+                     lambda: self.launch(['firefox-esr', 'http://127.0.0.1:8765']))
+
+    def open_settings_web(self):
+        self.service(['systemctl', '--user', 'start', 'code-swarm-settings'],
+                     lambda: self.launch(['firefox-esr', 'http://127.0.0.1:8766']))
+
+    def refresh(self):
+        need_connection = self.page == 'Setup' and self.step in (2, 3)
+        need_snapshot = self.page == 'Home' or not hasattr(self, 'rows')
+        if not self.refresh_busy and (need_connection or need_snapshot):
+            self.refresh_busy = True
+            def work():
+                try:
+                    snap = snapshot() if need_snapshot else None
+                    conn = connection_status() if need_connection else None
+                    self.events.put((snap, conn))
+                except Exception:
+                    self.events.put((('Your computer', [('Status', 'Unavailable · see Help')]), (False, 'Status unavailable', '', '')))
+            threading.Thread(target=work, daemon=True).start()
+        self.root.after(5000, self.refresh)
+
+    def drain(self):
+        self.reap_children()
+        while True:
+            try:
+                success, then = self.service_events.get_nowait()
+                self.service_busy = max(0, self.service_busy - 1)
+                self.notice.set('Service action completed.' if success else 'Service action failed or timed out. Open Help → View startup logs.')
+                if success and then:
+                    then()
+            except queue.Empty:
+                break
+        while True:
+            try:
+                snap, conn = self.events.get_nowait()
+                if snap is not None:
+                    name, self.rows = snap
+                    self.name.set(name)
+                    if self.page == 'Home':
+                        self.render_status(self.rows)
+                if conn is not None:
+                    self.connected, network, desktop, url = conn
+                    self.desktop_url.set(url)
+                    self.connection_message.set(network + '\n' + desktop)
+                self.refresh_busy = False
+            except queue.Empty:
+                break
+        interval = 100 if (self.refresh_busy or self.service_busy) else 400
+        self.root.after(interval, self.drain)
+
+
+def main():
+    root = tk.Tk()
+    Home(root)
+    root.mainloop()
+
+
+if __name__ == '__main__':
+    main()

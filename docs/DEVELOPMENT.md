@@ -95,6 +95,18 @@ runs last and shares its payload generator with `packaging/build-deb.py`.
 The package is built on Debian without running the live-image configuration.
 See [UPDATES.md](UPDATES.md) for migration and signed repository generation.
 
+## Native desktop smoke check
+
+With Xvfb installed on Debian, run `xvfb-run -a /usr/bin/python3 tests/home_ui_smoke.py`.
+This exercises compact-window keyboard navigation, setup progression, safe preview
+mode, and the session readiness marker without launching provider or privileged
+setup tools. It does not test actual authentication or remote connectivity.
+
+The live-build recipe uses `--build-with-chroot true`. Debian 13 live-build
+prepares a separate installer chroot for DNS setup and offline package indexes;
+disabling it breaks the installer stage on current trixie live-build. This chroot
+still runs only inside the dedicated builder VM.
+
 ## Handoff and signed channel labs
 
 See [native T3 smoke and synthetic Workers preview](HANDOFF.md) and

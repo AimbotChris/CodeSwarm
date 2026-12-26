@@ -2,6 +2,7 @@
 Tiny nonbootable fixture; no Tailscale daemon or network operation is invoked.
 """
 import hashlib
+import tarfile
 import importlib.util
 import io
 import os
@@ -42,10 +43,13 @@ with tempfile.TemporaryDirectory(prefix='codeswarm-synthetic-') as temp:
     m.run(['xorriso','-osirrox','on','-indev',str(private_iso),'-extract','/',str(extracted)])
     private_fs=top/'private-root'
     m.run(['unsquashfs','-processors','1','-d',str(private_fs),str(extracted/'live/filesystem.squashfs')])
-    key=private_fs/'etc/code-swarm-enrollment/authkey'
-    assert key.read_bytes()==fake+b'\n'
-    assert key.stat().st_uid==0 and key.stat().st_mode&0o777==0o600
-    assert key.parent.stat().st_mode&0o777==0o700
+    assert not (private_fs/'etc/code-swarm-enrollment').exists()
+    assert m.digest(extracted/'live/filesystem.squashfs') == m.digest(iso_tree/'live/filesystem.squashfs')
+    with tarfile.open(extracted/'code-swarm-enrollment.tar') as archive:
+        key=archive.getmember('authkey')
+        assert key.uid == 0 and key.mode == 0o600
+        assert archive.extractfile(key).read()==fake+b'\n'
+    assert fake not in (output/'REVOKE.md').read_bytes()
     assert not (fs/'etc/code-swarm-enrollment').exists()
     for filename,algorithm in [('md5sum.txt','md5'),('sha256sum.txt','sha256')]:
         for line in (extracted/filename).read_text().splitlines():

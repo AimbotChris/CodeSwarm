@@ -2,7 +2,6 @@
 """Owner-controlled setup. Authentication links exist only in this process/UI."""
 import json,queue,re,subprocess,threading,time,tkinter as tk
 from tkinter import ttk
-import runpy
 
 LINK_FRESH_SECONDS=8
 
@@ -20,11 +19,14 @@ class Setup:
  def __init__(self,root):
   self.root=root;self.process=None;self.events=queue.Queue();self.url=None;self.copied_url=None;self.link_deadline=0;self.qr_image=None
   self.closing=False;self.running=False;self.connected=False;self.started=False;self.attempt=0;self.waiting_admin=False
-  root.title('Connect Tailscale — Code Swarm OS');root.geometry('760x660');root.minsize(700,620)
-  frame=ttk.Frame(root,padding=22);frame.pack(fill='both',expand=True)
-  name=runpy.run_path('/usr/local/libexec/code-swarm-name-helper')['read_name']()
-  if name:ttk.Label(frame,text=name,font=('DejaVu Sans',12,'bold')).pack(anchor='w')
+  root.title('Connect Tailscale — Code Swarm OS');root.geometry('800x760');root.minsize(700,620)
+  from codeswarm_identity import read_name
+  from codeswarm_ui import apply_theme, scroll_frame
+  apply_theme(root)
+  frame=scroll_frame(root, padding=22)
+  name=read_name()
   ttk.Label(frame,text='Connect from your Mac or phone',font=('DejaVu Sans',20,'bold')).pack(anchor='w')
+  if name:ttk.Label(frame,text=name,style='Muted.TLabel',wraplength=650).pack(anchor='w',pady=(8,0))
   ttk.Label(frame,text='Use your usual browser and passkey to approve this worker.',wraplength=700,padding=(0,8)).pack(anchor='w')
   ttk.Label(frame,text='Your local approval enables Tailscale at startup with standard VPN, DNS and firewall integration. Then scan or copy its sign-in link. Opening Firefox here is optional.\nUse Private desktop setup below to approve automatic desktop sharing when connected. SSH, exit nodes and public sharing remain off.',wraplength=700,padding=(0,4)).pack(anchor='w')
   self.message=tk.StringVar(value='Checking this computer…')
@@ -38,15 +40,15 @@ class Setup:
   self.link_text.bind('<Control-C>',lambda event:self.copy_link())
   self.link_text.bind('<<Copy>>',lambda event:self.copy_link())
   row=ttk.Frame(left);row.pack(anchor='w')
-  self.copy_button=ttk.Button(row,text='Copy Link',command=self.copy_link,state='disabled');self.copy_button.pack(side='left',padx=(0,8))
-  self.browser=ttk.Button(row,text='Open Firefox here (optional)',command=self.open_browser,state='disabled');self.browser.pack(side='left')
+  self.copy_button=ttk.Button(row,text='Copy Link',command=self.copy_link,state='disabled');self.copy_button.pack(fill='x',pady=(0,8))
+  self.browser=ttk.Button(row,text='Open Firefox here (optional)',command=self.open_browser,state='disabled');self.browser.pack(fill='x')
   self.link_note=tk.StringVar(value='The link and QR appear after local approval.')
   ttk.Label(left,textvariable=self.link_note,wraplength=425,padding=(0,10)).pack(anchor='w')
   self.qr_label=ttk.Label(panel,text='QR appears here',anchor='center',width=26);self.qr_label.pack(side='right',padx=4)
   buttons=ttk.Frame(frame);buttons.pack(fill='x',pady=10)
-  self.approve=ttk.Button(buttons,text='Approve and connect',command=self.start);self.approve.pack(side='left',padx=(0,10))
-  ttk.Button(buttons,text='Private desktop setup',command=lambda:subprocess.Popen(['/usr/local/bin/code-swarm-desktop-setup'])).pack(side='left',padx=(0,10))
-  self.cancel_button=ttk.Button(buttons,text='Close',command=self.cancel);self.cancel_button.pack(side='left')
+  self.approve=ttk.Button(buttons,text='Approve and connect',command=self.start);self.approve.pack(fill='x',pady=(0,8))
+  ttk.Button(buttons,text='Private desktop setup',command=lambda:subprocess.Popen(['/usr/local/bin/code-swarm-desktop-setup'])).pack(fill='x',pady=(0,8))
+  self.cancel_button=ttk.Button(buttons,text='Close',command=self.cancel);self.cancel_button.pack(fill='x')
   ttk.Label(frame,text='Keep this window open while approving. Links are temporary: do not save or share them. Closing clears the display and this app’s copied link; clipboard history on other devices cannot be erased here.\n\nYour password is entered only in the system prompt. Canceling does not revoke a completed sign-in or disable the approved service.',wraplength=700,padding=(0,8)).pack(anchor='w')
   root.report_callback_exception=self.callback_error
   root.protocol('WM_DELETE_WINDOW',self.cancel);root.after(100,self.drain);self.check()
@@ -156,7 +158,7 @@ class Setup:
   if self.url and time.monotonic()>=self.link_deadline:
    self.clear_link();self.message.set('Waiting for a fresh link from Tailscale. The previous link was cleared; retry if this continues.')
   if self.closing and not self.running:return
-  if self.root.winfo_exists():self.root.after(100,self.drain)
+  if self.root.winfo_exists():self.root.after(100 if (self.running or self.url) else 500,self.drain)
  def cancel(self):
   self.clear_link()
   if not self.running:self.root.destroy();return
