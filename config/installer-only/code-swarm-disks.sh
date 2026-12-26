@@ -4,9 +4,12 @@ set -eu
 info=''
 for disk in $(list-devices disk); do
  name=${disk##*/}
- model=$(cat "/sys/class/block/$name/device/model" 2>/dev/null || echo unknown)
- serial=$(cat "/sys/class/block/$name/device/serial" 2>/dev/null || echo unavailable)
- sectors=$(cat "/sys/class/block/$name/size")
+ model=$(tr -s ' \t\r\n' ' ' < "/sys/class/block/$name/device/model" 2>/dev/null | sed 's/^ //;s/ $//' || true)
+ [ -n "$model" ] || model=unknown
+ serial=$(tr -s ' \t\r\n' ' ' < "/sys/class/block/$name/device/serial" 2>/dev/null | sed 's/^ //;s/ $//' || true)
+ [ -n "$serial" ] || serial=$(tr -s ' \t\r\n' ' ' < "/sys/class/block/$name/serial" 2>/dev/null | sed 's/^ //;s/ $//' || true)
+ [ -n "$serial" ] || serial=unavailable
+ sectors=$(cat "/sys/class/block/$name/size" 2>/dev/null || echo 0)
  gib=$((sectors / 2097152))
  info="$info $disk | $model | ${gib} GiB | serial: $serial;"
 done

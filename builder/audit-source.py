@@ -55,6 +55,7 @@ def entries(mode, root):
         return
     refs = [None] if mode == 'index' else git('rev-list', '--all', root=root).decode().splitlines()
     seen = set()
+    to_check = []
     for ref in refs:
         listing = git('ls-files', '--stage', '-z', root=root) if ref is None else git('ls-tree', '-r', '-z', ref, root=root)
         for row in listing.split(b'\0'):
@@ -72,10 +73,43 @@ def entries(mode, root):
             seen.add(key)
             if filemode not in {'100644', '100755'}:
                 yield name, b'', filemode
-            elif int(git('cat-file', '-s', oid, root=root)) > LIMIT:
-                yield name, b'', 'oversized'
             else:
-                yield name, git('cat-file', 'blob', oid, root=root), filemode
+                to_check.append((name, filemode, oid))
+    if not to_check:
+        return
+    unique_oids = list(dict.fromkeys(oid for _, _, oid in to_check))
+    sizes = {}
+    check_input = ('\n'.join(unique_oids) + '\n').encode()
+    check_output = subprocess.check_output(
+        ['git', 'cat-file', '--batch-check=%(objectname) %(objectsize)'],
+        input=check_input, cwd=root,
+    )
+    for line in check_output.splitlines():
+        oid_bytes, size_bytes = line.split(b' ', 1)
+        sizes[oid_bytes.decode()] = int(size_bytes)
+    fetch_oids = [oid for oid in unique_oids if sizes.get(oid, LIMIT + 1) <= LIMIT]
+    blobs = {}
+    if fetch_oids:
+        with subprocess.Popen(
+            ['git', 'cat-file', '--batch'],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, cwd=root,
+        ) as proc:
+            assert proc.stdin is not None and proc.stdout is not None
+            proc.stdin.write(('\n'.join(fetch_oids) + '\n').encode())
+            proc.stdin.close()
+            for oid in fetch_oids:
+                header = proc.stdout.readline()
+                parts = header.decode().split()
+                size = int(parts[2])
+                blobs[oid] = proc.stdout.read(size)
+                proc.stdout.read(1)  # trailing newline
+            if proc.wait() != 0:
+                raise RuntimeError('git cat-file --batch failed')
+    for name, filemode, oid in to_check:
+        if sizes.get(oid, LIMIT + 1) > LIMIT:
+            yield name, b'', 'oversized'
+        else:
+            yield name, blobs[oid], filemode
 
 
 def main():

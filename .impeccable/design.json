@@ -1,0 +1,336 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-04T21:54:55.908182+00:00",
+  "title": "Design System: Code Swarm OS native desktop",
+  "extensions": {
+    "colorMeta": {
+      "canvas": {
+        "role": "neutral",
+        "displayName": "Canvas",
+        "tonalRamp": [
+          "oklch(15% 0 0)",
+          "oklch(26% 0 0)",
+          "oklch(38% 0 0)",
+          "oklch(49% 0 0)",
+          "oklch(61% 0 0)",
+          "oklch(72% 0 0)",
+          "oklch(84% 0 0)",
+          "oklch(95% 0 0)"
+        ]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Surface",
+        "tonalRamp": [
+          "oklch(15% 0 0)",
+          "oklch(26% 0 0)",
+          "oklch(38% 0 0)",
+          "oklch(49% 0 0)",
+          "oklch(61% 0 0)",
+          "oklch(72% 0 0)",
+          "oklch(84% 0 0)",
+          "oklch(95% 0 0)"
+        ]
+      },
+      "text": {
+        "role": "primary",
+        "displayName": "Text",
+        "tonalRamp": [
+          "oklch(15% 0 0)",
+          "oklch(26% 0 0)",
+          "oklch(38% 0 0)",
+          "oklch(49% 0 0)",
+          "oklch(61% 0 0)",
+          "oklch(72% 0 0)",
+          "oklch(84% 0 0)",
+          "oklch(95% 0 0)"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Muted",
+        "tonalRamp": [
+          "oklch(15% 0 0)",
+          "oklch(26% 0 0)",
+          "oklch(38% 0 0)",
+          "oklch(49% 0 0)",
+          "oklch(61% 0 0)",
+          "oklch(72% 0 0)",
+          "oklch(84% 0 0)",
+          "oklch(95% 0 0)"
+        ]
+      },
+      "border": {
+        "role": "neutral",
+        "displayName": "Border",
+        "tonalRamp": [
+          "oklch(15% 0 0)",
+          "oklch(26% 0 0)",
+          "oklch(38% 0 0)",
+          "oklch(49% 0 0)",
+          "oklch(61% 0 0)",
+          "oklch(72% 0 0)",
+          "oklch(84% 0 0)",
+          "oklch(95% 0 0)"
+        ]
+      },
+      "focus": {
+        "role": "neutral",
+        "displayName": "Focus",
+        "tonalRamp": [
+          "oklch(15% 0.09 260)",
+          "oklch(26% 0.09 260)",
+          "oklch(38% 0.09 260)",
+          "oklch(49% 0.09 260)",
+          "oklch(61% 0.09 260)",
+          "oklch(72% 0.09 260)",
+          "oklch(84% 0.09 260)",
+          "oklch(95% 0.09 260)"
+        ]
+      },
+      "selection": {
+        "role": "neutral",
+        "displayName": "Selection",
+        "tonalRamp": [
+          "oklch(15% 0.09 260)",
+          "oklch(26% 0.09 260)",
+          "oklch(38% 0.09 260)",
+          "oklch(49% 0.09 260)",
+          "oklch(61% 0.09 260)",
+          "oklch(72% 0.09 260)",
+          "oklch(84% 0.09 260)",
+          "oklch(95% 0.09 260)"
+        ]
+      },
+      "white": {
+        "role": "neutral",
+        "displayName": "White",
+        "tonalRamp": [
+          "oklch(15% 0 0)",
+          "oklch(26% 0 0)",
+          "oklch(38% 0 0)",
+          "oklch(49% 0 0)",
+          "oklch(61% 0 0)",
+          "oklch(72% 0 0)",
+          "oklch(84% 0 0)",
+          "oklch(95% 0 0)"
+        ]
+      },
+      "disabled-surface": {
+        "role": "neutral",
+        "displayName": "Disabled Surface",
+        "tonalRamp": [
+          "oklch(15% 0 0)",
+          "oklch(26% 0 0)",
+          "oklch(38% 0 0)",
+          "oklch(49% 0 0)",
+          "oklch(61% 0 0)",
+          "oklch(72% 0 0)",
+          "oklch(84% 0 0)",
+          "oklch(95% 0 0)"
+        ]
+      },
+      "pressed-surface": {
+        "role": "neutral",
+        "displayName": "Pressed Surface",
+        "tonalRamp": [
+          "oklch(15% 0 0)",
+          "oklch(26% 0 0)",
+          "oklch(38% 0 0)",
+          "oklch(49% 0 0)",
+          "oklch(61% 0 0)",
+          "oklch(72% 0 0)",
+          "oklch(84% 0 0)",
+          "oklch(95% 0 0)"
+        ]
+      },
+      "hover-surface": {
+        "role": "neutral",
+        "displayName": "Hover Surface",
+        "tonalRamp": [
+          "oklch(15% 0 0)",
+          "oklch(26% 0 0)",
+          "oklch(38% 0 0)",
+          "oklch(49% 0 0)",
+          "oklch(61% 0 0)",
+          "oklch(72% 0 0)",
+          "oklch(84% 0 0)",
+          "oklch(95% 0 0)"
+        ]
+      },
+      "disabled-text": {
+        "role": "neutral",
+        "displayName": "Disabled Text",
+        "tonalRamp": [
+          "oklch(15% 0 0)",
+          "oklch(26% 0 0)",
+          "oklch(38% 0 0)",
+          "oklch(49% 0 0)",
+          "oklch(61% 0 0)",
+          "oklch(72% 0 0)",
+          "oklch(84% 0 0)",
+          "oklch(95% 0 0)"
+        ]
+      },
+      "primary-disabled": {
+        "role": "neutral",
+        "displayName": "Primary Disabled",
+        "tonalRamp": [
+          "oklch(15% 0 0)",
+          "oklch(26% 0 0)",
+          "oklch(38% 0 0)",
+          "oklch(49% 0 0)",
+          "oklch(61% 0 0)",
+          "oklch(72% 0 0)",
+          "oklch(84% 0 0)",
+          "oklch(95% 0 0)"
+        ]
+      },
+      "primary-pressed": {
+        "role": "neutral",
+        "displayName": "Primary Pressed",
+        "tonalRamp": [
+          "oklch(15% 0 0)",
+          "oklch(26% 0 0)",
+          "oklch(38% 0 0)",
+          "oklch(49% 0 0)",
+          "oklch(61% 0 0)",
+          "oklch(72% 0 0)",
+          "oklch(84% 0 0)",
+          "oklch(95% 0 0)"
+        ]
+      },
+      "primary-disabled-text": {
+        "role": "neutral",
+        "displayName": "Primary Disabled Text",
+        "tonalRamp": [
+          "oklch(15% 0 0)",
+          "oklch(26% 0 0)",
+          "oklch(38% 0 0)",
+          "oklch(49% 0 0)",
+          "oklch(61% 0 0)",
+          "oklch(72% 0 0)",
+          "oklch(84% 0 0)",
+          "oklch(95% 0 0)"
+        ]
+      },
+      "scrollbar-pressed": {
+        "role": "neutral",
+        "displayName": "Scrollbar Pressed"
+      }
+    },
+    "typographyMeta": {
+      "heading": {
+        "displayName": "Heading",
+        "purpose": "Native Tk point-sized text; see DESIGN.md."
+      },
+      "workflow-heading": {
+        "displayName": "Workflow Heading",
+        "purpose": "Native Tk point-sized text; see DESIGN.md."
+      },
+      "brand": {
+        "displayName": "Brand",
+        "purpose": "Native Tk point-sized text; see DESIGN.md."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Native Tk point-sized text; see DESIGN.md."
+      },
+      "mono": {
+        "displayName": "Mono",
+        "purpose": "Native Tk point-sized text; see DESIGN.md."
+      }
+    },
+    "shadows": [],
+    "motion": [],
+    "breakpoints": []
+  },
+  "components": [
+    {
+      "name": "Primary button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Panel-only translation of native ttk control; native rendering is authoritative.",
+      "html": "<button class=\"ds-button-primary\">Choose tools</button>",
+      "css": ".ds-button-primary{font-family:\"DejaVu Sans\",sans-serif;font-size:11pt;border-radius:0;padding:13px 18px;border:1px solid #414141;cursor:default;background:#eeeeee;color:#101010;}.ds-button-primary:hover{background:#ffffff;}.ds-button-primary:active{background:#bbbbbb;}.ds-button-primary:focus-visible{outline:2px solid #9bbcff;outline-offset:-2px;}.ds-button-primary:disabled{background:#555555;color:#cccccc;}"
+    },
+    {
+      "name": "Secondary button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Panel-only translation of native ttk control; native rendering is authoritative.",
+      "html": "<button class=\"ds-button-secondary\">Choose tools</button>",
+      "css": ".ds-button-secondary{font-family:\"DejaVu Sans\",sans-serif;font-size:11pt;border-radius:0;padding:13px 18px;border:1px solid #414141;cursor:default;background:#1e1e1e;color:#eeeeee;}.ds-button-secondary:hover{background:#303030;}.ds-button-secondary:active{background:#404040;}.ds-button-secondary:focus-visible{outline:2px solid #9bbcff;outline-offset:-2px;}.ds-button-secondary:disabled{background:#191919;color:#858585;}"
+    },
+    {
+      "name": "Navigation button",
+      "kind": "nav",
+      "refersTo": "navigation-button",
+      "description": "Panel-only translation of native ttk control; native rendering is authoritative.",
+      "html": "<button class=\"ds-navigation-button\">Home</button>",
+      "css": ".ds-navigation-button{font-family:\"DejaVu Sans\",sans-serif;font-size:11pt;border-radius:0;padding:13px 18px;border:1px solid #414141;cursor:default;background:#1e1e1e;color:#eeeeee;}.ds-navigation-button:hover{background:#303030;}.ds-navigation-button:active{background:#404040;}.ds-navigation-button:focus-visible{outline:2px solid #9bbcff;outline-offset:-2px;}.ds-navigation-button:disabled{background:#191919;color:#858585;}"
+    },
+    {
+      "name": "Entry",
+      "kind": "input",
+      "refersTo": "entry",
+      "description": "Native entry translated for the panel; browser focus outline is an accessibility affordance, not a Tk token.",
+      "html": "<input class=\"ds-entry\" aria-label=\"Computer name\" placeholder=\"Office Mini\">",
+      "css": ".ds-entry{font-family:\"DejaVu Sans\",sans-serif;font-size:11pt;border-radius:0;padding:10px;background:#1e1e1e;color:#eeeeee;border:1px solid #414141;}.ds-entry:focus-visible{outline:auto;}.ds-entry:disabled{background:#191919;}"
+    },
+    {
+      "name": "Status row",
+      "kind": "custom",
+      "refersTo": "status-row",
+      "description": "Panel-only translation of the plain native Home status row, with synthetic state.",
+      "html": "<div class=\"ds-status\"><span>Desktop sharing</span><span>Off \u00b7 enable in Settings</span></div>",
+      "css": ".ds-status{display:flex;gap:18px;padding:7px 0;background:#101010;color:#b5b5b5;font-family:\"DejaVu Sans\",sans-serif;font-size:11pt;}.ds-status span:first-child{color:#eeeeee;min-width:18ch;}"
+    }
+  ],
+  "narrative": {
+    "northStar": "Minimal native desktop",
+    "overview": "Code Swarm uses the approved T3 Code dark styling reference within a lightweight native Debian Tk desktop. Large, clear buttons and short instructions make setup and recovery approachable; the existing CodeSwarm mark remains the identity.\n\nThis records current source in `product/codeswarm_ui.py`, `product/code-swarm-home`, and the themed naming, workflow, connection, desktop-sharing and update tools. It does not assert a deployed desktop, a new ISO, real authentication, or hardware qualification. Fleet and browser remote-desktop interfaces are separate surfaces.",
+    "keyCharacteristics": [
+      "Near-black canvas and dark neutral controls.",
+      "High-contrast neutral primary actions.",
+      "Standard native controls with visible keyboard focus.",
+      "No decorative animation or added web runtime."
+    ],
+    "rules": [
+      {
+        "name": "Remote-first setup",
+        "body": "Guide naming, Tailscale, private desktop, then tools. Preserve skipping and resuming. Tool autostart waits for completed or skipped setup; manual launch remains available. Progress and service presence do not verify sign-in or remote operation.",
+        "section": "components"
+      },
+      {
+        "name": "Private desktop link",
+        "body": "Show a read-only, copyable private HTTPS link only with connected Tailscale and a fresh service report. Ask the owner to test it from their main computer.",
+        "section": "components"
+      },
+      {
+        "name": "Native scrollbar states",
+        "body": "Use the border thumb, canvas trough and text arrows; active uses primary-disabled and pressed uses scrollbar-pressed. No animation.",
+        "section": "components"
+      },
+      {
+        "name": "Installer acceptance boundary",
+        "body": "Source branding covers graphical installer GTK, the CodeSwarm/Debian banner, GRUB, Plymouth and LightDM. Native source/Xvfb review is not ISO boot/install, Plymouth prompt, installed greeter or hardware acceptance.",
+        "section": "components"
+      }
+    ],
+    "dos": [
+      "Do reuse `apply_theme` and standard Tk/ttk controls.",
+      "Do retain the existing mark from `brand/code-swarm-mark-dark.png`.",
+      "Do keep instructions short and setup skippable and resumable.",
+      "Do distinguish service state from sign-in, connection verification and active work.",
+      "Do preserve keyboard traversal and reveal focused controls in scrollable content."
+    ],
+    "donts": [
+      "Don't add a web framework or browser runtime to the native shell.",
+      "Don't add decorative animation.",
+      "Don't replace the existing logo.",
+      "Don't imply verified authentication or readiness from a running service.",
+      "Don't treat this source design record as installer, deployment or hardware acceptance."
+    ]
+  }
+}

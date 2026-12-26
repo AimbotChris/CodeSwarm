@@ -1,0 +1,162 @@
+#!/usr/bin/python3
+"""CLI for per-session virtual screens managed by code-swarm-spaced."""
+import argparse
+import json
+import os
+from pathlib import Path
+import shlex
+import shutil
+import socket
+import subprocess
+import sys
+import time
+
+
+def socket_path(runtime=None):
+    if runtime:
+        return Path(runtime) / 'spaced.sock'
+    base = os.environ.get('XDG_RUNTIME_DIR') or f'/tmp/codeswarm-uid-{os.getuid()}'
+    return Path(base) / 'code-swarm-spaces/spaced.sock'
+
+
+def ensure_daemon(sock):
+    if sock.exists():
+        return
+    if shutil.which('systemctl'):
+        subprocess.run(['systemctl', '--user', 'start', 'code-swarm-spaced.service'],
+                       check=False, capture_output=True, timeout=5)
+    if not sock.exists():
+        daemon = shutil.which('code-swarm-spaced') or str(Path(__file__).resolve().with_name('code-swarm-spaced'))
+        if Path(daemon).is_file():
+            subprocess.Popen([daemon, '--runtime-dir', str(sock.parent)],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    deadline = time.monotonic() + 3.0
+    while time.monotonic() < deadline:
+        if sock.exists():
+            return
+        time.sleep(0.05)
+
+
+def rpc(payload, sock=None, autostart=True):
+    path = sock or socket_path()
+    if autostart:
+        ensure_daemon(path)
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+        conn.settimeout(10)
+        conn.connect(str(path))
+        conn.sendall((json.dumps(payload) + '\n').encode('utf-8'))
+        chunks = []
+        while True:
+            part = conn.recv(65536)
+            if not part:
+                break
+            chunks.append(part)
+            if b'\n' in part:
+                break
+    resp = json.loads(b''.join(chunks).decode('utf-8'))
+    if not resp.get('ok'):
+        raise RuntimeError(resp.get('error', 'spaced request failed'))
+    return resp
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--runtime-dir', type=Path)
+    sub = p.add_subparsers(dest='action', required=True)
+
+    p_create = sub.add_parser('create', help='Allocate a new virtual display')
+    p_create.add_argument('--label', default='')
+    p_create.add_argument('--geometry', default='1280x800x24')
+    p_create.add_argument('--json', action='store_true')
+
+    p_list = sub.add_parser('list', help='List active virtual displays')
+    p_list.add_argument('--json', action='store_true')
+
+    p_close = sub.add_parser('close', help='Close a virtual display')
+    p_close.add_argument('id')
+
+    p_env = sub.add_parser('env', help='Print shell exports for a space')
+    p_env.add_argument('id')
+
+    p_watch = sub.add_parser('watch', help='Start loopback VNC watch for a space')
+    p_watch.add_argument('id')
+    p_watch.add_argument('--takeover', action='store_true')
+    p_watch.add_argument('--json', action='store_true')
+
+    p_run = sub.add_parser('run', help='Run a command in a fresh isolated space and clean up on exit')
+    p_run.add_argument('--label', default='')
+    p_run.add_argument('--geometry', default='1280x800x24')
+    p_run.add_argument('cmd', nargs=argparse.REMAINDER)
+
+    args = p.parse_args()
+    sock = socket_path(args.runtime_dir)
+
+    if args.action == 'create':
+        space = rpc({'action': 'create', 'label': args.label, 'geometry': args.geometry}, sock=sock)['space']
+        if args.json:
+            print(json.dumps(space, indent=2))
+        else:
+            print(f'{space["id"]}  DISPLAY={space["display"]}  {space["geometry"]}  ({space["label"]})')
+    elif args.action == 'list':
+        if not sock.exists():
+            spaces = []
+        else:
+            spaces = rpc({'action': 'list'}, sock=sock, autostart=False)['spaces']
+        if args.json:
+            print(json.dumps(spaces, indent=2))
+        elif not spaces:
+            print('No active virtual screens.')
+        else:
+            for s in spaces:
+                vnc = f'  vnc=127.0.0.1:{s["vnc_port"]} ({"view" if s.get("vnc_view_only") else "control"})' if s.get('vnc_port') else ''
+                print(f'{s["id"]}  {s["display"]:4s}  {s["geometry"]:12s}  {s["label"]}{vnc}')
+    elif args.action == 'close':
+        closed = rpc({'action': 'close', 'id': args.id}, sock=sock, autostart=False)['closed']
+        print('Closed ' + args.id if closed else 'Space not found: ' + args.id)
+    elif args.action == 'env':
+        spaces = rpc({'action': 'list'}, sock=sock, autostart=False)['spaces']
+        match = next((s for s in spaces if s['id'] == args.id), None)
+        if not match:
+            raise SystemExit('Space not found: ' + args.id)
+        print(f'export DISPLAY={shlex.quote(match["display"])}')
+        if match.get('xauthority'):
+            print(f'export XAUTHORITY={shlex.quote(match["xauthority"])}')
+        print(f'export CODE_SWARM_SPACE_ID={shlex.quote(match["id"])}')
+    elif args.action == 'watch':
+        space = rpc({'action': 'watch', 'id': args.id, 'takeover': args.takeover}, sock=sock)['space']
+        if args.json:
+            print(json.dumps(space, indent=2))
+        else:
+            mode = 'takeover' if not space.get('vnc_view_only') else 'read-only'
+            print(f'{space["id"]}  127.0.0.1:{space["vnc_port"]} ({mode})')
+    elif args.action == 'run':
+        cmd = list(args.cmd)
+        if cmd and cmd[0] == '--':
+            cmd = cmd[1:]
+        if not cmd:
+            raise SystemExit('Specify a command after --')
+        space = rpc({'action': 'create', 'label': args.label or cmd[0], 'geometry': args.geometry, 'owner_pid': os.getpid()}, sock=sock)['space']
+        env = dict(os.environ, DISPLAY=space['display'], CODE_SWARM_SPACE_ID=space['id'], CODE_SWARM_SPACE_DISPLAY=space['display'])
+        if space.get('xauthority'):
+            env['XAUTHORITY'] = space['xauthority']
+        else:
+            env.pop('XAUTHORITY', None)
+        shim = Path('/usr/share/code-swarm/codeswarm_space_env.sh')
+        if shim.is_file():
+            env['BASH_ENV'] = str(shim)
+        try:
+            result = subprocess.run(cmd, env=env)
+            raise SystemExit(result.returncode)
+        finally:
+            try:
+                rpc({'action': 'close', 'id': space['id']}, sock=sock, autostart=False)
+            except Exception:
+                pass
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (RuntimeError, OSError, ValueError) as exc:
+        print('code-swarm-space: ' + str(exc), file=sys.stderr)
+        raise SystemExit(1)

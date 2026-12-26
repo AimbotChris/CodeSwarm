@@ -3,9 +3,7 @@ from pathlib import Path
 root=Path('/work/build')
 def put(name,text,mode=0o644):
  p=root/'config/includes.chroot'/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_text(text);p.chmod(mode)
-for name in ['code-swarm-home','code-swarm-session','code-swarm-connect']:
- put('usr/local/bin/'+name,Path('/work/product',name).read_text(),0o755)
-put('usr/local/libexec/code-swarm-tailscale-helper',Path('/work/product/code-swarm-tailscale-helper').read_text(),0o755)
+put('usr/local/bin/code-swarm-home',Path('/work/product/code-swarm-home').read_text(),0o755)
 put('usr/share/polkit-1/actions/com.codeswarm.connect.policy','''<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN" "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
 <policyconfig><vendor>Code Swarm OS</vendor><action id="com.codeswarm.connect">

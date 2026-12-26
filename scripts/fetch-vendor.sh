@@ -12,7 +12,7 @@ fetch() {
   printf '%s  %s\n' "$hash" "$cache/$name.part" | sha256sum -c -
   mv "$cache/$name.part" "$cache/$name"
  fi
- cp "$cache/$name" "vendor/$name"
+ ln -f "$cache/$name" "vendor/$name" 2>/dev/null || cp "$cache/$name" "vendor/$name"
  printf '%s  %s\n' "$hash" "vendor/$name" | sha256sum -c -
 }
 if python3 builder/recipe.py check-tool chatgpt; then

@@ -1,20 +1,33 @@
 #!/usr/bin/python3
 """Opt-in, loopback-only worker telemetry; no tokens, usernames, task content or commands."""
-import http.server,json,os,pathlib,shutil,subprocess,time
+import http.server,json,os,pathlib,shutil,subprocess,threading,time
+
+_CACHE_LOCK = threading.Lock()
+_CACHE_BODY = b''
+_CACHE_AT = 0.0
 
 def command(args):
     try: return subprocess.check_output(args,text=True,stderr=subprocess.DEVNULL,timeout=2).strip()
     except (OSError,subprocess.SubprocessError): return ''
 
+def unit_states():
+    raw = command(['systemctl','--user','show','codex-desktop','code-swarm-t3','code-swarm-vnc','-p','Id','-p','ActiveState','-p','MainPID'])
+    units = {}
+    for block in raw.split('\n\n'):
+        fields = dict(line.split('=',1) for line in block.splitlines() if '=' in line)
+        unit_id = fields.get('Id','')
+        if unit_id:
+            units[unit_id.removesuffix('.service')] = fields
+    return units
+
 def snapshot():
-    props=command(['systemctl','--user','show','codex-desktop','-p','ActiveState','-p','MainPID'])
-    values=dict(line.split('=',1) for line in props.splitlines() if '=' in line)
-    pid=values.get('MainPID','0')
+    units = unit_states()
+    values = units.get('codex-desktop', {})
+    pid = values.get('MainPID','0')
     try: app='running' if pathlib.Path('/proc',pid,'comm').read_text().strip()=='ChatGPT' else 'starting'
     except OSError: app='unknown' if not values else 'failed' if values.get('ActiveState')=='failed' else 'stopped'
-    t3props=command(['systemctl','--user','show','code-swarm-t3','-p','ActiveState','-p','MainPID'])
-    t3values=dict(line.split('=',1) for line in t3props.splitlines() if '=' in line)
-    t3state=t3values.get('ActiveState','')
+    t3values = units.get('code-swarm-t3', {})
+    t3state = t3values.get('ActiveState','')
     if t3state=='active':
         try: t3='running' if pathlib.Path('/proc',t3values.get('MainPID','0'),'comm').read_text().strip()=='t3' else 'starting'
         except OSError: t3='starting'
@@ -23,20 +36,31 @@ def snapshot():
     memory={line.split(':')[0]:int(line.split()[1]) for line in pathlib.Path('/proc/meminfo').read_text().splitlines()}
     disk=shutil.disk_usage(pathlib.Path.home())
     return dict(schema=1,observed_at=time.time(),desktop='active' if desktop else 'inactive',app=app,t3=t3,
-        same_session_vnc=command(['systemctl','--user','is-active','code-swarm-vnc'])=='active',
+        same_session_vnc=units.get('code-swarm-vnc',{}).get('ActiveState')=='active',
         work='unknown',authentication='unknown',updates='approval required; installation disabled',
         resources=dict(memory_available_mib=round(memory['MemAvailable']/1024),memory_total_mib=round(memory['MemTotal']/1024),
         disk_free_gib=round(disk.free/2**30,2),disk_total_gib=round(disk.total/2**30,2),
         uptime_seconds=int(float(pathlib.Path('/proc/uptime').read_text().split()[0]))))
 
+def cached_body():
+    global _CACHE_BODY, _CACHE_AT
+    now = time.monotonic()
+    with _CACHE_LOCK:
+        if _CACHE_BODY and now - _CACHE_AT < 1.5:
+            return _CACHE_BODY
+        _CACHE_BODY = json.dumps(snapshot()).encode()
+        _CACHE_AT = time.monotonic()
+        return _CACHE_BODY
+
 class Handler(http.server.BaseHTTPRequestHandler):
+    timeout = 5
     def log_message(self,*args): pass
     def do_GET(self):
         if self.path!='/status': self.send_error(404);return
-        body=json.dumps(snapshot()).encode()
+        body=cached_body()
         self.send_response(200);self.send_header('Content-Type','application/json');self.send_header('Cache-Control','no-store')
         self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body)
 
 if __name__=='__main__':
     if not pathlib.Path('/etc/codex-remote/enabled').exists(): raise SystemExit('Remote access has not been approved on this worker.')
-    http.server.HTTPServer(('127.0.0.1',9072),Handler).serve_forever()
+    http.server.ThreadingHTTPServer(('127.0.0.1',9072),Handler).serve_forever()

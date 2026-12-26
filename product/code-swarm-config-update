@@ -1,0 +1,138 @@
+#!/usr/bin/python3
+"""Three-way config-layer update helper with backup tarball, local-edit preservation, and resume.
+
+Does NOT restart services mid-update. Records outcomes in /var/lib/code-swarm/history.jsonl.
+"""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import sys
+import tarfile
+import time
+
+
+def sha256_file(path):
+    h = hashlib.sha256()
+    with path.open('rb') as f:
+        for block in iter(lambda: f.read(1024 * 1024), b''):
+            h.update(block)
+    return h.hexdigest()
+
+
+def collect_rel_files(root):
+    root = Path(root)
+    if not root.is_dir():
+        return {}
+    return {
+        str(p.relative_to(root)): p
+        for p in sorted(root.rglob('*'))
+        if p.is_file() and not p.is_symlink()
+    }
+
+
+def plan_update(base_dir, new_dir, target_dir):
+    base_files = collect_rel_files(base_dir)
+    new_files = collect_rel_files(new_dir)
+    target_root = Path(target_dir)
+    plan = {'apply': [], 'kept_local': [], 'already_current': [], 'unchanged': []}
+
+    for rel, new_path in new_files.items():
+        new_hash = sha256_file(new_path)
+        base_hash = sha256_file(base_files[rel]) if rel in base_files else None
+        target_path = target_root / rel
+        target_hash = sha256_file(target_path) if target_path.is_file() and not target_path.is_symlink() else None
+
+        if base_hash == new_hash:
+            plan['unchanged'].append(rel)
+        elif target_hash == new_hash:
+            plan['already_current'].append(rel)
+        elif target_hash is None or target_hash == base_hash:
+            plan['apply'].append(rel)
+        else:
+            plan['kept_local'].append(rel)
+    return plan
+
+
+def create_backup(target_dir, rel_paths, backup_dir):
+    backup_dir = Path(backup_dir)
+    backup_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    stamp = time.strftime('%Y%m%d-%H%M%S', time.gmtime())
+    archive = backup_dir / f'config-backup-{stamp}.tar.gz'
+    target_root = Path(target_dir)
+    with tarfile.open(archive, 'w:gz') as tar:
+        for rel in sorted(rel_paths):
+            p = target_root / rel
+            if p.is_file() and not p.is_symlink():
+                tar.add(p, arcname=rel)
+    os.chmod(archive, 0o600)
+    return archive
+
+
+def apply_update(base_dir, new_dir, target_dir, backup_dir, history_path=None, state_path=None):
+    plan = plan_update(base_dir, new_dir, target_dir)
+    state_file = Path(state_path) if state_path else (Path(backup_dir) / 'in-progress.json')
+    already_done = set()
+    if state_file.is_file():
+        try:
+            already_done = set(json.loads(state_file.read_text(encoding='utf-8')).get('applied', []))
+        except (OSError, ValueError):
+            already_done = set()
+
+    pending = [rel for rel in plan['apply'] if rel not in already_done]
+    backup_archive = None
+    if pending:
+        backup_archive = create_backup(target_dir, pending, backup_dir)
+
+    applied = list(already_done)
+    new_root = Path(new_dir)
+    target_root = Path(target_dir)
+    for rel in pending:
+        src = new_root / rel
+        dst = target_root / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        tmp = dst.with_name(dst.name + '.cs-new')
+        shutil.copy2(src, tmp)
+        os.replace(tmp, dst)
+        applied.append(rel)
+        state_file.parent.mkdir(parents=True, exist_ok=True)
+        state_file.write_text(json.dumps({'applied': applied, 'pending': [r for r in pending if r not in applied]}), encoding='utf-8')
+
+    state_file.unlink(missing_ok=True)
+    summary = {
+        'applied': sorted(applied),
+        'kept_local': plan['kept_local'],
+        'already_current': plan['already_current'],
+        'unchanged_count': len(plan['unchanged']),
+        'backup': str(backup_archive) if backup_archive else None,
+        'services_restarted': False,
+    }
+    if history_path:
+        hp = Path(history_path)
+        hp.parent.mkdir(parents=True, exist_ok=True)
+        with hp.open('a', encoding='utf-8') as f:
+            f.write(json.dumps({'ts': round(time.time(), 3), 'event': 'config-update', **summary}) + '\n')
+    return summary
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--base', required=True, type=Path, help='Previous release tree')
+    p.add_argument('--new', required=True, type=Path, help='New release tree')
+    p.add_argument('--target', required=True, type=Path, help='Target root directory')
+    p.add_argument('--backup-dir', type=Path, default=Path('/var/backups/code-swarm-updates'))
+    p.add_argument('--history', type=Path, default=Path('/var/lib/code-swarm/history.jsonl'))
+    p.add_argument('--apply', action='store_true', help='Apply planned updates (default: dry-run)')
+    args = p.parse_args()
+
+    if not args.apply:
+        print(json.dumps({'dry_run': True, **plan_update(args.base, args.new, args.target)}, indent=2))
+        return
+    result = apply_update(args.base, args.new, args.target, args.backup_dir, history_path=args.history)
+    print(json.dumps(result, indent=2))
+
+
+if __name__ == '__main__':
+    main()

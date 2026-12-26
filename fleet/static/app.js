@@ -17,7 +17,8 @@ function render(){
     card.append(states);
     if(d.resources){const r=d.resources;const p=element('p','RAM available: '+numeric(r.memory_available_mib,' MiB')+' / '+numeric(r.memory_total_mib,' MiB')+'\nDisk free: '+numeric(r.disk_free_gib,' GiB')+' / '+numeric(r.disk_total_gib,' GiB'),'resource');if(typeof r.disk_free_gib==='number'&&r.disk_free_gib<5)p.classList.add('warning');card.append(p);}
     card.append(element('p','Telemetry: '+d.telemetry+' · Updates: '+(d.updates||'unknown'),'resource'),element('p',d.detail,'detail'));
-    if(d.desktop_url){const a=element('a','Open desktop ↗','connect');a.href=d.desktop_url;a.target='_blank';a.rel='noopener noreferrer';a.setAttribute('data-expires',String(Math.min(d.expires_at,data.observed_at+90)));a.setAttribute('aria-label','Open desktop for '+d.name);card.append(a);}else{card.append(element('p','Desktop link unavailable','warning'));}
+    if(d.key_expiry_warning){card.append(element('p','Warning: Tailscale key expires in '+d.key_expiry_days+' days — disable key expiry for unattended use.','warning'));}
+    if(d.desktop_url){const a=element('a','Open desktop ↗','connect');a.href=d.desktop_url;a.target='_blank';a.rel='noopener noreferrer';a.setAttribute('data-expires',String(Math.min(d.expires_at,data.observed_at+90)));a.setAttribute('aria-label','Open desktop for '+d.name);card.append(a);if(d.settings_url){const s=element('a','Settings ↗','connect secondary');s.href=d.settings_url;s.target='_blank';s.rel='noopener noreferrer';s.setAttribute('aria-label','Open settings for '+d.name);card.append(s);}}else{card.append(element('p','Desktop link unavailable','warning'));}
     $('workers').append(card);
   }
   $('total').textContent=current?.devices?.length??'—';$('online').textContent=current?.devices?.filter(d=>d.transport==='online').length??'—';$('ready').textContent=current?.devices?.filter(d=>d.desktop_url).length??'—';
@@ -28,12 +29,12 @@ async function refresh(force=false){
   if(force&&requestController)requestController.abort();
   const generation=++requestGeneration;requestController=new AbortController();
   $('refresh').disabled=true;$('workers').setAttribute('aria-busy','true');$('status').textContent='Checking transport and configured workers…';
-  try{const r=await fetch('/api/workers',{signal:AbortSignal.any([requestController.signal,AbortSignal.timeout(20000)])});if(!r.ok)throw Error('Management service returned HTTP '+r.status);const next=await r.json();if(generation!==requestGeneration)return;data=next;$('error').hidden=!data.error;$('error').textContent=data.error||'';$('troubleshooting').hidden=!data.technical_detail;$('technical-detail').textContent=data.technical_detail||'';render();$('status').textContent='Checked '+new Date(data.observed_at*1000).toLocaleTimeString()+' · refreshes every 60 seconds';}
+  try{const r=await fetch(force?'/api/workers?force=1':'/api/workers',{signal:AbortSignal.any([requestController.signal,AbortSignal.timeout(20000)])});if(!r.ok)throw Error('Management service returned HTTP '+r.status);const next=await r.json();if(generation!==requestGeneration)return;data=next;$('error').hidden=!data.error;$('error').textContent=data.error||'';$('troubleshooting').hidden=!data.technical_detail;$('technical-detail').textContent=data.technical_detail||'';render();$('status').textContent='Checked '+new Date(data.observed_at*1000).toLocaleTimeString()+' · refreshes every 60 seconds';}
   catch(e){if(generation!==requestGeneration)return;data=null;render();$('error').hidden=false;$('error').textContent='The local management service is unavailable. Open Workers management again, then refresh.';$('troubleshooting').hidden=false;$('technical-detail').textContent=e.message;$('status').textContent='Status unavailable; previous states have been cleared.';}
   finally{if(generation===requestGeneration){$('refresh').disabled=false;$('workers').setAttribute('aria-busy','false');}}
 }
-$('refresh').onclick=refresh;$('filter').oninput=render;refresh();setInterval(()=>{if(!document.hidden&&!$('refresh').disabled)refresh();},60000);
-function expireVisible(){if(expiryKey(data)!==renderedExpiryKey)render();}
+$('refresh').onclick=()=>refresh(true);$('filter').oninput=render;refresh();setInterval(()=>{if(!document.hidden&&!$('refresh').disabled)refresh();},60000);
+function expireVisible(){if(!data||document.hidden)return;if(expiryKey(data)!==renderedExpiryKey)render();}
 setInterval(expireVisible,1000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){expireVisible();refresh(true);}});
 document.addEventListener('click',e=>{const a=e.target.closest('a[data-expires]');if(a&&Date.now()/1000>=Number(a.getAttribute('data-expires'))){e.preventDefault();expireVisible();refresh();}},true);

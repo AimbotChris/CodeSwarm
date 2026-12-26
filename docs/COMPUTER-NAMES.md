@@ -1,9 +1,8 @@
 # Computer names
 
-At the first graphical login, Home opens **Name this computer**. Choose a name
+At the first graphical login, Home opens a short setup guide beginning with **Name this computer**. Choose a name
 such as **Office Mini**, **Atlas**, or **Garage Worker**, then approve the normal
-administrator prompt. Closing without saving leaves the prompt available at the
-next login. You can rename any time through **Home → Computer name**.
+administrator prompt. Choose **Choose a name** to open the naming window. **Skip this step** continues the guide without saving a name; **Finish later** keeps your place for the next login. You can rename any time through **Home → Settings → Computer name**.
 
 Names can contain 1–48 letters, numbers, spaces, periods, underscores, parentheses,
 hyphens and apostrophes. International letters are supported. Names are labels,

@@ -1,0 +1,208 @@
+#!/usr/bin/python3
+"""Fast, SHA-256-verified in-place provider CLI updater (no ISO rebuild required).
+
+Never downloads unverified 'latest' binaries without an explicit expected SHA-256
+digest and allowlisted HTTPS upstream host.
+"""
+import argparse
+import hashlib
+import inspect
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import ssl
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+import urllib.parse
+import urllib.request
+
+ALLOWED_HOSTS = ('github.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com', 'registry.npmjs.org')
+DEFAULT_MEMBERS = {
+    'codex': 'bin/codex',
+    'claude': 'package/claude',
+    'opencode': 'opencode',
+}
+UPSTREAM_ENDPOINTS = {
+    't3': ('github', 'https://api.github.com/repos/pingdotgg/t3code/releases/latest'),
+    'codex': ('github', 'https://api.github.com/repos/openai/codex/releases/latest'),
+    'opencode': ('github', 'https://api.github.com/repos/anomalyco/opencode/releases/latest'),
+    'claude': ('npm', 'https://registry.npmjs.org/@anthropic-ai/claude-code-linux-x64/latest'),
+}
+
+
+def sha256_file(path):
+    h = hashlib.sha256()
+    with Path(path).open('rb') as f:
+        for block in iter(lambda: f.read(4 * 1024 * 1024), b''):
+            h.update(block)
+    return h.hexdigest()
+
+
+def validate_download_url(url):
+    u = urllib.parse.urlsplit(url)
+    if u.scheme != 'https' or u.hostname not in ALLOWED_HOSTS or u.username or u.password:
+        raise ValueError('Download URL must use HTTPS on an allowlisted upstream host: ' + ', '.join(ALLOWED_HOSTS))
+    return url
+
+
+def safe_extract(archive, destination):
+    with tarfile.open(archive) as tar:
+        members = tar.getmembers()
+        for m in members:
+            p = Path(m.name)
+            if p.is_absolute() or '..' in p.parts or not (m.isfile() or m.isdir()):
+                raise ValueError('Unsafe toolchain archive member: ' + m.name)
+        destination.mkdir(parents=True, exist_ok=True)
+        kwargs = {'members': members}
+        if 'filter' in inspect.signature(tar.extractall).parameters:
+            kwargs['filter'] = 'data'
+        tar.extractall(destination, **kwargs)
+
+
+def load_manifest(root=Path('/')):
+    for p in (root / 'usr/share/code-swarm/toolchain.json', Path(__file__).resolve().parents[1] / 'config/toolchain.json'):
+        if p.is_file():
+            return json.loads(p.read_text(encoding='utf-8')), p
+    return {'architecture': 'amd64', 'inputs': []}, root / 'usr/share/code-swarm/toolchain.json'
+
+
+def check_upstream(root=Path('/')):
+    manifest, _ = load_manifest(root)
+    installed = {i['name']: i.get('version', 'unknown') for i in manifest.get('inputs', []) if i.get('kind') == 'tar'}
+    ctx = ssl.create_default_context()
+    rows = []
+    for tool, (kind, url) in UPSTREAM_ENDPOINTS.items():
+        current = installed.get(tool, 'not-installed')
+        latest = 'unavailable'
+        try:
+            req = urllib.request.Request(url, headers={'User-Agent': 'CodeSwarm-UpdateCheck/1.0'})
+            with urllib.request.urlopen(req, context=ctx, timeout=6) as r:
+                data = json.loads(r.read(262144).decode('utf-8'))
+            latest = data.get('tag_name', 'unknown') if kind == 'github' else data.get('version', 'unknown')
+        except Exception:
+            pass
+        rows.append({'tool': tool, 'installed': current, 'latest': latest, 'update_available': latest not in ('unavailable', 'unknown', current)})
+    return rows
+
+
+def apply_tool_update(tool, version, expected_sha256, url=None, archive_path=None, member=None, root=Path('/')):
+    if tool not in UPSTREAM_ENDPOINTS:
+        raise ValueError('Unsupported tool: ' + str(tool))
+    if not re.fullmatch(r'[A-Za-z0-9._+-]{1,64}', version):
+        raise ValueError('Invalid version string.')
+    if not re.fullmatch(r'[a-fA-F0-9]{64}', expected_sha256):
+        raise ValueError('Expected 64-character SHA-256 hex digest.')
+    expected = expected_sha256.lower()
+
+    with tempfile.TemporaryDirectory(prefix='codeswarm-tool-upd-') as tmp:
+        tmp_dir = Path(tmp)
+        if archive_path:
+            downloaded = Path(archive_path)
+            if not downloaded.is_file():
+                raise ValueError('Archive file not found.')
+        else:
+            if not url:
+                raise ValueError('Provide --url or --archive.')
+            validate_download_url(url)
+            downloaded = tmp_dir / 'archive.tar.gz'
+            subprocess.run(['curl', '--proto', '=https', '--proto-redir', '=https',
+                            '--tlsv1.2', '-fL', '--retry', '3', url, '-o', str(downloaded)], check=True)
+        actual = sha256_file(downloaded)
+        if actual != expected:
+            raise ValueError(f'SHA-256 mismatch for {tool} {version}: got {actual}')
+
+        stage_dest = root / 'opt/code-swarm/tools' / f'{tool}-{version}'
+        if stage_dest.exists():
+            shutil.rmtree(stage_dest)
+        safe_extract(downloaded, stage_dest)
+
+        rel_member = member or DEFAULT_MEMBERS.get(tool)
+        if not rel_member:
+            # Find executable matching tool name inside extracted directory (e.g. t3-<ver>-linux-x64/t3).
+            matches = [p.relative_to(stage_dest) for p in stage_dest.rglob(tool) if p.is_file()]
+            if len(matches) != 1:
+                shutil.rmtree(stage_dest, ignore_errors=True)
+                raise ValueError('Could not uniquely locate executable; pass --member.')
+            rel_member = str(matches[0])
+        rel = Path(rel_member)
+        if rel.is_absolute() or '..' in rel.parts:
+            shutil.rmtree(stage_dest, ignore_errors=True)
+            raise ValueError('Unsafe executable member path.')
+        exe = stage_dest / rel
+        if not exe.is_file():
+            shutil.rmtree(stage_dest, ignore_errors=True)
+            raise ValueError('Executable missing inside archive: ' + rel_member)
+        exe.chmod(0o755)
+
+        bin_dir = root / 'usr/local/bin'
+        bin_dir.mkdir(parents=True, exist_ok=True)
+        link = bin_dir / tool
+        tmp_link = bin_dir / f'.{tool}.new'
+        tmp_link.unlink(missing_ok=True)
+        target_str = '/' + str(exe.relative_to(root)) if root == Path('/') else str(exe)
+        tmp_link.symlink_to(target_str)
+        os.replace(tmp_link, link)
+
+        # Record in history.jsonl if writable.
+        hist = root / 'var/lib/code-swarm/history.jsonl'
+        try:
+            hist.parent.mkdir(parents=True, exist_ok=True)
+            with hist.open('a', encoding='utf-8') as f:
+                f.write(json.dumps({'ts': round(time.time(), 3), 'event': 'tool-update', 'tool': tool, 'version': version, 'sha256': expected}) + '\n')
+        except OSError:
+            pass
+    return {'ok': True, 'tool': tool, 'version': version, 'sha256': expected, 'executable': str(exe)}
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    sub = p.add_subparsers(dest='action', required=True)
+    p_st = sub.add_parser('status', help='Show installed pinned tool versions')
+    p_st.add_argument('--json', action='store_true')
+    p_chk = sub.add_parser('check', help='Check upstream releases against installed pins (read-only)')
+    p_chk.add_argument('--json', action='store_true')
+    p_app = sub.add_parser('apply', help='Download, verify SHA-256, and atomically swap a provider CLI')
+    p_app.add_argument('--tool', required=True, choices=sorted(UPSTREAM_ENDPOINTS))
+    p_app.add_argument('--version', required=True)
+    p_app.add_argument('--sha256', required=True)
+    p_app.add_argument('--url')
+    p_app.add_argument('--archive', type=Path)
+    p_app.add_argument('--member')
+    p_app.add_argument('--root', type=Path, default=Path('/'))
+    args = p.parse_args()
+
+    if args.action == 'status':
+        manifest, _ = load_manifest()
+        items = [i for i in manifest.get('inputs', []) if i.get('kind') == 'tar']
+        if args.json:
+            print(json.dumps(items, indent=2))
+        else:
+            for i in items:
+                print(f'{i["name"]:10s}  {i.get("version","?"):16s}  {i.get("sha256","")[:12]}…')
+    elif args.action == 'check':
+        rows = check_upstream()
+        if args.json:
+            print(json.dumps(rows, indent=2))
+        else:
+            for r in rows:
+                flag = 'UPDATE AVAILABLE' if r['update_available'] else 'current'
+                print(f'{r["tool"]:10s}  installed={r["installed"]:14s}  latest={r["latest"]:14s}  [{flag}]')
+    elif args.action == 'apply':
+        if args.root == Path('/') and os.geteuid() != 0:
+            raise SystemExit('Run apply with sudo (or pass --root for isolated testing).')
+        res = apply_tool_update(args.tool, args.version, args.sha256, url=args.url,
+                                archive_path=args.archive, member=args.member, root=args.root)
+        print(json.dumps(res))
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (ValueError, OSError, subprocess.SubprocessError) as exc:
+        print(json.dumps({'error': str(exc)}), file=sys.stderr)
+        raise SystemExit(1)

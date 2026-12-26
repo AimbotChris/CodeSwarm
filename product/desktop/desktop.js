@@ -4,17 +4,25 @@ const element = id => document.getElementById(id);
 let rfb;
 let connected = false;
 let busy = false;
+let connectGeneration = 0;
 function controls() {
   element('type').disabled = element('clipboard').disabled = !connected || busy;
 }
 async function connect() {
-  if (rfb) rfb.disconnect();
+  const generation = ++connectGeneration;
+  if (rfb) {
+    const previous = rfb;
+    rfb = null;
+    previous.disconnect();
+  }
   connected = false; controls();
   element('status').textContent = 'Connecting to your desktop…';
   try {
     const response = await fetch('/desktop-credentials', { cache: 'no-store', credentials: 'same-origin' });
+    if (generation !== connectGeneration) return;
     if (!response.ok) throw new Error('Authentication failed');
     const credentials = await response.json();
+    if (generation !== connectGeneration) return;
     const client = new RFB(element('screen'), `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/websockify`, { credentials });
     rfb = client; client.scaleViewport = true;
     client.addEventListener('connect', () => {
@@ -27,9 +35,11 @@ async function connect() {
       element('status').textContent = 'Disconnected. Check that the worker is on Tailscale, then reconnect.';
     });
     client.addEventListener('securityfailure', () => {
+      if (rfb !== client) return;
       element('status').textContent = 'Desktop authentication failed. Review private desktop setup on the worker.';
     });
   } catch {
+    if (generation !== connectGeneration) return;
     element('status').textContent = 'Could not connect. Reload to sign in, or check private desktop setup on the worker.';
   }
 }

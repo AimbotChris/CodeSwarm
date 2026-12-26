@@ -12,7 +12,7 @@ with open(base/'lock','a') as lock:
  cache=apt.Cache();cache.upgrade(dist_upgrade=True)
  changes=cache.get_changes()
  coverage=runpy.run_path('/usr/local/bin/code-swarm-inventory')
- inventory=coverage['inventory']()
+ inventory=coverage['inventory'](cache=cache)
  held={p['name'] for p in inventory['apt'] if p['held']}
  excluded=[]
  packages=[]

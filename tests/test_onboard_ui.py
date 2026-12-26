@@ -1,0 +1,148 @@
+"""Synthetic regression tests for CodeSwarm Studio web onboarding UI."""
+import importlib.util
+import json
+from pathlib import Path
+import socket
+import tarfile
+import tempfile
+import threading
+import unittest
+from unittest.mock import patch
+import urllib.error
+import urllib.request
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location('onboard', ROOT / 'builder/onboard.py')
+onboard = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(onboard)
+
+FAKE_TS = 'tskey-auth-SYNTHETIC-NOT-A-REAL-KEY'
+
+
+class OnboardStudioTests(unittest.TestCase):
+    def test_inspect_never_recursively_globs_home(self):
+        src = (ROOT / 'builder/onboard.py').read_text(encoding='utf-8')
+        self.assertNotIn("glob('**/", src)
+        self.assertNotIn('glob("**/', src)
+
+    def test_sha512_crypt_matches_official_drepper_vector(self):
+        # Official Ulrich Drepper SHA-512 crypt reference vector (RFC / glibc).
+        self.assertEqual(
+            onboard.enr.sha512_crypt('Hello world!', salt='saltstring'),
+            '$6$saltstring$svn8UoSVapNtMuq1ukKS4tPQd8iKwSMHWjl/O817G3uBnIFNjnQJuesI68u4OTLiBFdcbYEdFCoEOfaS35inz1',
+        )
+
+    def test_build_bundle_from_payload_packs_secrets_and_redacts_revoke(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out_base = Path(tmp) / 'builds'
+            payload = {
+                'computer_name': 'Studio Mini',
+                'hostname': 'studio-mini',
+                'timezone': 'America/New_York',
+                'username': 'alice',
+                'linux_password': 'synthetic-linux-password',
+                'git_name': 'Alice Example',
+                'git_email': 'alice@example.invalid',
+                'generate_ssh_host_key': True,
+                'authorized_keys': ['ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAISyntheticKey alice@mac'],
+                'tools': ['t3', 'claude', 'codex', 'development'],
+                'startup': 't3',
+                'agent_mode': True,
+                'passwordless_sudo': True,
+                'unattended_single_disk': True,
+                'single_disk_confirm': 'SINGLE-DISK-ERASE',
+                'web_password': 'synthetic-web-password-123',
+                'wifi_ssid': 'StudioWiFi',
+                'wifi_password': 'synthetic-wifi-pass',
+                'tailscale_key': FAKE_TS,
+                'tailscale_tags': 'tag:codeswarm',
+                'claude_kind': 'oauth',
+                'claude_token': 'synthetic-claude-token-0000000001',
+                'openai_api_key': 'sk-synthetic-openai-0000000001',
+                'generate_github_key': True,
+                'add_github_key': False,
+                'output_base': str(out_base),
+            }
+            res = onboard.build_bundle_from_payload(payload)
+            self.assertTrue(res['ok'])
+            bundle = Path(res['bundle_path'])
+            recipe = Path(res['recipe_path'])
+            self.assertTrue(bundle.is_file())
+            self.assertTrue(recipe.is_file())
+            self.assertEqual(bundle.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(Path(res['output_dir']).stat().st_mode & 0o777, 0o700)
+
+            # Verify REVOKE.md contains no raw secrets.
+            for secret in (FAKE_TS, 'synthetic-wifi-pass', 'synthetic-web-password-123', 'synthetic-linux-password', 'synthetic-claude-token'):
+                self.assertNotIn(secret, res['revoke_md'])
+            self.assertIn(res['box_id'], res['revoke_md'])
+
+            # Verify tar contains expected Bundle v2 members.
+            with tarfile.open(bundle) as tar:
+                names = set(tar.getnames())
+            for expected in ('manifest.json', 'identity.json', 'ssh_host_ed25519_key', 'authorized_keys',
+                             'wifi.nmconnection', 'authkey', 'tailscale-tags', 'web.htpasswd',
+                             'claude-token', 'openai-api-key', 'github-key', 'github-key.pub'):
+                self.assertIn(expected, names)
+
+            # Recipe never contains secrets.
+            recipe_text = recipe.read_text()
+            self.assertNotIn(FAKE_TS, recipe_text)
+            self.assertNotIn('synthetic-wifi-pass', recipe_text)
+
+    def test_single_disk_requires_confirmation_and_refuses_repo_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(ValueError):
+                onboard.build_bundle_from_payload({
+                    'unattended_single_disk': True,
+                    'single_disk_confirm': 'wrong',
+                    'output_base': tmp,
+                })
+        with self.assertRaises(ValueError):
+            onboard.build_bundle_from_payload({'output_base': str(ROOT / 'bad-out')})
+
+    def test_http_server_enforces_csrf_and_loopback_host(self):
+        with socket.socket() as s:
+            s.bind(('127.0.0.1', 0))
+            port = s.getsockname()[1]
+        token = 'synthetic-csrf-token'
+        jobs = onboard.JobRunner()
+        srv = onboard.http.server.ThreadingHTTPServer(('127.0.0.1', port), onboard.make_handler(port, token, jobs))
+        thread = threading.Thread(target=srv.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with urllib.request.urlopen(f'http://127.0.0.1:{port}/', timeout=3) as r:
+                self.assertIn(b'CodeSwarm Studio', r.read())
+            with patch.object(onboard, 'inspect_host', return_value={'host': {'system': 'Darwin'}, 'tools': {}, 'defaults': {}, 'ssh_pubkeys': [], 'usb_disks': []}):
+                with urllib.request.urlopen(f'http://127.0.0.1:{port}/api/inspect', timeout=3) as r:
+                    data = json.loads(r.read().decode())
+                    self.assertEqual(data['csrf_token'], token)
+            # Missing CSRF -> 403
+            req = urllib.request.Request(
+                f'http://127.0.0.1:{port}/api/build-bundle',
+                data=b'{}',
+                headers={'Content-Type': 'application/json'},
+                method='POST',
+            )
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(req, timeout=3)
+            self.assertEqual(ctx.exception.code, 403)
+            # Valid CSRF -> 200
+            with tempfile.TemporaryDirectory() as tmp:
+                req2 = urllib.request.Request(
+                    f'http://127.0.0.1:{port}/api/build-bundle',
+                    data=json.dumps({'computer_name': 'HTTP Test', 'generate_ssh_host_key': False, 'output_base': tmp}).encode(),
+                    headers={'Content-Type': 'application/json', 'X-CodeSwarm-CSRF': token},
+                    method='POST',
+                )
+                with urllib.request.urlopen(req2, timeout=5) as r2:
+                    body = json.loads(r2.read().decode())
+                    self.assertTrue(body['ok'])
+                    self.assertTrue(Path(body['recipe_path']).is_file())
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -9,15 +9,18 @@ import threading
 import queue
 import tkinter as tk
 from tkinter import ttk
-import runpy
 
 
 def main():
-    root = tk.Tk(); root.title('Private desktop — Code Swarm OS'); root.geometry('660x520')
-    frame = ttk.Frame(root, padding=24); frame.pack(fill='both', expand=True)
-    name=runpy.run_path('/usr/local/libexec/code-swarm-name-helper')['read_name']()
-    if name:ttk.Label(frame,text=name,font=('DejaVu Sans',12,'bold')).pack(anchor='w')
+    root = tk.Tk(); root.title('Private desktop — Code Swarm OS'); root.geometry('720x660')
+    from codeswarm_identity import read_name
+    from codeswarm_ui import apply_theme, scroll_frame
+    apply_theme(root)
+    root.minsize(650, 580)
+    frame = scroll_frame(root, padding=24)
+    name = read_name()
     ttk.Label(frame, text='Your desktop, over Tailscale', font=('DejaVu Sans', 20, 'bold')).pack(anchor='w')
+    if name:ttk.Label(frame,text=name,style='Muted.TLabel',wraplength=590).pack(anchor='w',pady=(8,0))
     ttk.Label(frame, text='Approve once to share this computer whenever Tailscale is connected, including after a reboot. Only devices allowed by your tailnet policy can reach it. Your Linux login and keyring passwords are still required.', wraplength=590, padding=(0,12)).pack(anchor='w')
     ttk.Label(frame, text='Web username: ' + pwd.getpwuid(os.getuid()).pw_name).pack(anchor='w')
     ttk.Label(frame, text='Choose a desktop web password (12 characters minimum, 72 bytes maximum)').pack(anchor='w', pady=(12,4))
@@ -27,18 +30,29 @@ def main():
     message = tk.StringVar(value='Off until approved. You can connect Tailscale before or after this step.')
     ttk.Label(frame, textvariable=message, wraplength=590, padding=(0,16)).pack(anchor='w')
     url = tk.StringVar(); address = ttk.Entry(frame, textvariable=url, state='readonly'); address.pack(fill='x')
+    def copy_link():
+        if not url.get():
+            message.set('Approve sharing and connect Tailscale to get your link.'); return
+        root.clipboard_clear(); root.clipboard_append(url.get())
+        message.set('Link copied. Open it on your main computer with Tailscale connected.')
+    ttk.Button(frame, text='Copy desktop link', command=copy_link).pack(anchor='w', pady=8)
+    ttk.Label(frame, text='Open this link on your main computer. Sign in with the web password above, then use Paste text to paste text or type a password into the selected field.', wraplength=590).pack(anchor='w', pady=8)
     events = queue.Queue()
     last_status = None
     def action(kind):
         value = password.get()
-        if kind == 'enable' and (len(value) < 12 or len(value.encode()) > 72 or value != confirm.get()):
-            message.set('Use matching passwords: at least 12 characters, up to 72 UTF-8 bytes.'); return
+        if kind == 'enable' and (len(value) < 12 or len(value.encode()) > 72 or value != confirm.get() or any(c in value for c in '\r\n\x00')):
+            message.set('Use matching passwords: at least 12 characters, up to 72 UTF-8 bytes, without line breaks.'); return
         payload = json.dumps({'password': value}) if kind == 'enable' else ''
         password.delete(0,'end'); confirm.delete(0,'end')
         enable.configure(state='disabled'); off.configure(state='disabled'); message.set('Approve the system prompt to apply your choice…')
         def work():
             try:
                 result = subprocess.run(['/usr/bin/pkexec','/usr/local/libexec/code-swarm-remote-helper',kind], input=payload, capture_output=True, text=True, timeout=150)
+                if result.returncode == 0:
+                    unit_action = 'start' if kind == 'enable' else 'stop'
+                    subprocess.run(['systemctl', '--user', unit_action, 'code-swarm-status.service', 'code-swarm-settings.service'],
+                                   capture_output=True, timeout=10)
                 events.put(json.loads(result.stdout))
             except Exception: events.put({'message':'Setup was canceled or could not finish. Retry when ready.'})
         threading.Thread(target=work,daemon=True).start()
@@ -46,13 +60,17 @@ def main():
     off = ttk.Button(frame,text='Turn sharing off',command=lambda:action('disable')); off.pack(anchor='w')
     def refresh():
         nonlocal last_status
+        handled_event = False
         while not events.empty():
+            handled_event = True
             result=events.get(); message.set(result.get('message','')); url.set(result.get('url') or '')
             enable.configure(state='normal'); off.configure(state='normal')
         try:
             raw=Path('/run/code-swarm-remote.json').read_text()
-            result=json.loads(raw)
-            if raw != last_status and str(enable['state']) != 'disabled':
+            if handled_event:
+                last_status = raw
+            elif raw != last_status and str(enable['state']) != 'disabled':
+                result=json.loads(raw)
                 last_status=raw
                 message.set(result.get('message',''))
                 url.set(result.get('url') or '')

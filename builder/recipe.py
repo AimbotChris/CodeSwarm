@@ -15,11 +15,50 @@ LABELS = {'ChatGPT': 'chatgpt', 'T3 Code': 't3', 'Codex CLI': 'codex',
 STARTUP = {**{k: v for k, v in LABELS.items() if v != 'development'},
            'Terminal': 'terminal', 'Home only': 'none'}
 DEFAULT = {'schema': 1, 'tools': list(LABELS.values()), 'startup': 't3'}
+ENROLLMENT_SPEC = {
+    'tailscale': ('none', 'authkey', 'oauth'),
+    'wifi': bool,
+    'ssh_authorized_keys': bool,
+    'ssh_host_key': bool,
+    'identity': bool,
+    'web_access': bool,
+    'unattended_single_disk': bool,
+    'claude': ('none', 'setup-token', 'api-key'),
+    'codex': ('none', 'api-key', 'device-auth-mint'),
+    'opencode': bool,
+    'github_ssh': bool,
+    'github_pat': bool,
+}
+
+
+def validate_enrollment(section):
+    if not isinstance(section, dict):
+        raise ValueError('enrollment must be an object of booleans and named modes.')
+    extra = set(section) - set(ENROLLMENT_SPEC)
+    if extra:
+        raise ValueError('Unknown enrollment options: ' + ', '.join(sorted(extra)))
+    cleaned = {}
+    for key, rule in ENROLLMENT_SPEC.items():
+        if key not in section:
+            continue
+        val = section[key]
+        if rule is bool:
+            if type(val) is not bool:
+                raise ValueError(f'Enrollment option {key} must be true or false (never a secret value).')
+        else:
+            if not isinstance(val, str) or val not in rule:
+                raise ValueError(f'Enrollment option {key} must be one of {", ".join(rule)}.')
+        cleaned[key] = val
+    return cleaned
 
 
 def validate(value):
-    if not isinstance(value, dict) or set(value) != {'schema', 'tools', 'startup'}:
-        raise ValueError('The recipe must contain only schema, tools and startup.')
+    if not isinstance(value, dict):
+        raise ValueError('The recipe must be a JSON object.')
+    required = {'schema', 'tools', 'startup'}
+    optional = {'enrollment', 'agent_mode', 'tuning'}
+    if not required <= set(value) or set(value) - (required | optional):
+        raise ValueError('The recipe must contain only schema, tools, startup, and optional enrollment/agent_mode/tuning.')
     if type(value['schema']) is not int or value['schema'] != 1:
         raise ValueError('Unsupported recipe version.')
     tools = value['tools']
@@ -34,7 +73,15 @@ def validate(value):
         raise ValueError('The tool chosen to open at login must also be checked.')
     if 't3' in tools and not {'codex', 'claude', 'opencode'} & set(tools):
         raise ValueError('Check at least one provider for T3 Code: Codex CLI, Claude Code or OpenCode.')
-    return {'schema': 1, 'tools': [n for n in LABELS.values() if n in tools], 'startup': startup}
+    result = {'schema': 1, 'tools': [n for n in LABELS.values() if n in tools], 'startup': startup}
+    if 'enrollment' in value:
+        result['enrollment'] = validate_enrollment(value['enrollment'])
+    for flag in ('agent_mode', 'tuning'):
+        if flag in value:
+            if type(value[flag]) is not bool:
+                raise ValueError(flag + ' must be true or false.')
+            result[flag] = value[flag]
+    return result
 
 
 def read(path):
@@ -70,7 +117,7 @@ def source_paths(root=ROOT):
         if rel.is_absolute() or '..' in rel.parts:
             raise ValueError('Unsafe source manifest path.')
         path = root / rel
-        if not path.is_file() or any(p.is_symlink() for p in [path, *path.parents] if p != root.parent):
+        if not path.is_file() or any((root / Path(*rel.parts[:i])).is_symlink() for i in range(1, len(rel.parts) + 1)):
             raise ValueError('Source inputs must be regular files without symlink ancestors.')
         result.append((path, name))
     return result
@@ -81,6 +128,7 @@ def bundle(destination, selection, root=ROOT):
     paths = source_paths(root)
     if any(n in {'config/workflow.json', 'source-sha256.json'} for _, n in paths):
         raise ValueError('Generated recipe and source hashes must not be in the source allowlist.')
+    modes = {name: (0o755 if path.stat().st_mode & 0o111 else 0o644) for path, name in paths}
     data = {name: path.read_bytes() for path, name in paths}
     data['config/workflow.json'] = (json.dumps(selection, indent=2) + '\n').encode()
     hashes = {name: hashlib.sha256(content).hexdigest() for name, content in data.items()}
@@ -90,7 +138,7 @@ def bundle(destination, selection, root=ROOT):
         for name, content in data.items():
             info = tarfile.TarInfo(name)
             info.size = len(content)
-            info.mode = 0o644
+            info.mode = modes.get(name, 0o644)
             tar.addfile(info, io.BytesIO(content))
 
 

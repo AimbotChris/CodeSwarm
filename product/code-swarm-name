@@ -2,7 +2,6 @@
 """Human-readable computer naming, independent of connection addresses."""
 import json
 import queue
-import runpy
 import subprocess
 import threading
 import tkinter as tk
@@ -11,12 +10,14 @@ from tkinter import ttk
 HELPER = '/usr/local/libexec/code-swarm-name-helper'
 
 def main():
-    identity = runpy.run_path(HELPER)
-    root = tk.Tk(); root.title('Computer name — CodeSwarm'); root.geometry('580x350')
+    from codeswarm_identity import read_name, validate_name
+    root = tk.Tk(); root.title('Computer name — CodeSwarm'); root.geometry('680x440')
+    from codeswarm_ui import apply_theme
+    apply_theme(root)
     frame = ttk.Frame(root, padding=24); frame.pack(fill='both', expand=True)
     ttk.Label(frame, text='Name this computer', font=('DejaVu Sans', 20, 'bold')).pack(anchor='w')
-    ttk.Label(frame, text='Choose a name you will recognize, like Office Mini or Atlas.\nYou can change it later from Home → Computer name.', wraplength=520, padding=(0,12)).pack(anchor='w')
-    value = tk.StringVar(value=identity['read_name']())
+    ttk.Label(frame, text='Choose a name you will recognize, like Office Mini or Atlas.\nYou can change it later from Home → Settings → Computer name.', wraplength=520, padding=(0,12)).pack(anchor='w')
+    value = tk.StringVar(value=read_name())
     entry = ttk.Entry(frame, textvariable=value); entry.pack(fill='x'); entry.focus_set()
     ttk.Label(frame, text='Your network address and saved T3 / desktop links stay the same.\nThis name is shared in CodeSwarm worker status when sharing is enabled.', wraplength=520, padding=(0,12)).pack(anchor='w')
     message = tk.StringVar()
@@ -26,7 +27,7 @@ def main():
     def save():
         nonlocal busy
         if busy: return
-        try: name = identity['validate_name'](value.get())
+        try: name = validate_name(value.get())
         except ValueError as error: message.set(str(error)); return
         busy = True; button.configure(state='disabled'); entry.configure(state='disabled')
         message.set('Approve the system password prompt to save this name.')

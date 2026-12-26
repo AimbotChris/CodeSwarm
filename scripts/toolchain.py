@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Fetch and stage only the reviewed amd64 inputs in config/toolchain.json."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
+import inspect
 import json
+import os
 from pathlib import Path
 import runpy
 import shutil
@@ -11,8 +14,11 @@ import tarfile
 
 
 def digest(path):
+    hasher = hashlib.sha256()
     with path.open('rb') as stream:
-        return hashlib.file_digest(stream, 'sha256').hexdigest()
+        for block in iter(lambda: stream.read(4 * 1024 * 1024), b''):
+            hasher.update(block)
+    return hasher.hexdigest()
 
 
 def verified(source, item):
@@ -34,10 +40,20 @@ def selected_manifest(source):
     return {**manifest, 'inputs': [item for item in manifest['inputs'] if included(item)]}
 
 
+def _link_or_copy(source_path, destination_path):
+    destination_path.unlink(missing_ok=True)
+    try:
+        os.link(source_path, destination_path)
+    except OSError:
+        shutil.copy2(source_path, destination_path)
+
+
 def fetch(source, cache):
     cache.mkdir(parents=True, exist_ok=True)
     (source / 'vendor').mkdir(exist_ok=True)
-    for item in selected_manifest(source)['inputs']:
+    items = selected_manifest(source)['inputs']
+
+    def fetch_one(item):
         path = cache / item['file']
         if not path.exists() or digest(path) != item['sha256']:
             part = path.with_name(path.name + '.part')
@@ -47,7 +63,10 @@ def fetch(source, cache):
                 part.unlink()
                 raise RuntimeError('Toolchain checksum mismatch: ' + item['name'])
             part.replace(path)
-        shutil.copy2(path, source / 'vendor' / item['file'])
+        _link_or_copy(path, source / 'vendor' / item['file'])
+
+    with ThreadPoolExecutor(max_workers=min(4, max(1, len(items)))) as pool:
+        list(pool.map(fetch_one, items))
 
 
 def extract(archive, destination):
@@ -59,7 +78,10 @@ def extract(archive, destination):
             if path.is_absolute() or '..' in path.parts or not (member.isfile() or member.isdir()):
                 raise RuntimeError('Unsafe toolchain archive member')
         destination.mkdir(parents=True, exist_ok=True)
-        tar.extractall(destination, members=members, filter='data')
+        kwargs = {'members': members}
+        if 'filter' in inspect.signature(tar.extractall).parameters:
+            kwargs['filter'] = 'data'
+        tar.extractall(destination, **kwargs)
 
 
 def stage(source, build):

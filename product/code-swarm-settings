@@ -1,0 +1,436 @@
+#!/usr/bin/python3
+"""Per-box CodeSwarm Settings web app (loopback-only; proxied via Tailscale HTTPS + Basic Auth).
+
+Reads and writes the exact same config stores used by the desktop tools (no forked state).
+Never exposes credential values; only reports presence and allows explicit sign-out/revocation.
+"""
+import argparse
+import http.server
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+try:
+    from codeswarm_identity import read_name
+except ImportError:
+    def read_name(path=None):
+        return ''
+try:
+    from codeswarm_history import append_event, read_events
+except ImportError:
+    def append_event(*_a, **_kw):
+        return {}
+    def read_events(*_a, **_kw):
+        return []
+
+VALID_WORKFLOWS = ('chatgpt', 't3', 'codex', 'claude', 'opencode', 'terminal', 'none')
+TOOL_BINARIES = {'chatgpt': 'chatgpt', 't3': 't3', 'codex': 'codex', 'claude': 'claude', 'opencode': 'opencode', 'terminal': 'xterm'}
+PUBKEY_PREFIXES = (
+    'ssh-ed25519', 'ssh-rsa', 'ecdsa-sha2-nistp256', 'ecdsa-sha2-nistp384',
+    'ecdsa-sha2-nistp521', 'sk-ssh-ed25519@openssh.com', 'sk-ecdsa-sha2-nistp256@openssh.com',
+)
+
+
+def static_root():
+    installed = Path('/usr/share/code-swarm/settings')
+    if installed.is_dir():
+        return installed
+    return Path(__file__).resolve().parent / 'settings'
+
+
+def workflow_path(home=None):
+    base = Path(os.environ.get('XDG_CONFIG_HOME', str((home or Path.home()) / '.config')))
+    return base / 'code-swarm/workflow.json'
+
+
+def read_workflow(home=None):
+    data = {'startup': 't3', 'disabled_tools': []}
+    try:
+        sys_cfg = json.loads(Path('/etc/code-swarm/workflow.json').read_text(encoding='utf-8'))
+        if sys_cfg.get('startup') in VALID_WORKFLOWS:
+            data['startup'] = sys_cfg['startup']
+    except (OSError, ValueError):
+        pass
+    try:
+        user_cfg = json.loads(workflow_path(home).read_text(encoding='utf-8'))
+        if user_cfg.get('startup') in VALID_WORKFLOWS:
+            data['startup'] = user_cfg['startup']
+        if isinstance(user_cfg.get('disabled_tools'), list):
+            data['disabled_tools'] = [t for t in user_cfg['disabled_tools'] if t in TOOL_BINARIES]
+    except (OSError, ValueError):
+        pass
+    return data
+
+
+def save_workflow(startup, disabled_tools=None, home=None):
+    if startup not in VALID_WORKFLOWS:
+        raise ValueError('Unknown startup workflow.')
+    disabled = sorted({t for t in (disabled_tools or []) if t in TOOL_BINARIES})
+    path = workflow_path(home)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix='.workflow-')
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as stream:
+            json.dump({'startup': startup, 'disabled_tools': disabled}, stream)
+            stream.write('\n')
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, path)
+    finally:
+        Path(tmp).unlink(missing_ok=True)
+    return {'startup': startup, 'disabled_tools': disabled}
+
+
+def credential_presence(home=None):
+    h = home or Path.home()
+    claude_ok = False
+    claude_cfg = h / '.claude/settings.json'
+    if claude_cfg.is_file():
+        try:
+            env_map = json.loads(claude_cfg.read_text(encoding='utf-8')).get('env') or {}
+            claude_ok = bool(env_map.get('CLAUDE_CODE_OAUTH_TOKEN') or env_map.get('ANTHROPIC_API_KEY'))
+        except (OSError, ValueError, AttributeError):
+            pass
+    return {
+        'claude': claude_ok,
+        'codex': (h / '.codex/auth.json').is_file(),
+        'opencode': (h / '.local/share/opencode/auth.json').is_file(),
+        'github_ssh': (h / '.ssh/id_ed25519_github').is_file(),
+        'github_pat': (h / '.config/gh/hosts.yml').is_file(),
+    }
+
+
+def clear_credential(provider, home=None):
+    h = home or Path.home()
+    if provider == 'claude':
+        cfg = h / '.claude/settings.json'
+        if cfg.is_file():
+            try:
+                data = json.loads(cfg.read_text(encoding='utf-8'))
+                if isinstance(data, dict) and isinstance(data.get('env'), dict):
+                    data['env'].pop('CLAUDE_CODE_OAUTH_TOKEN', None)
+                    data['env'].pop('ANTHROPIC_API_KEY', None)
+                    fd, tmp = tempfile.mkstemp(dir=cfg.parent, prefix='.claude-')
+                    try:
+                        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                            json.dump(data, f, indent=2)
+                            f.write('\n')
+                        os.chmod(tmp, 0o600)
+                        os.replace(tmp, cfg)
+                    finally:
+                        Path(tmp).unlink(missing_ok=True)
+            except (OSError, ValueError):
+                cfg.unlink(missing_ok=True)
+    elif provider == 'codex':
+        (h / '.codex/auth.json').unlink(missing_ok=True)
+    elif provider == 'opencode':
+        (h / '.local/share/opencode/auth.json').unlink(missing_ok=True)
+    elif provider == 'github_ssh':
+        (h / '.ssh/id_ed25519_github').unlink(missing_ok=True)
+        (h / '.ssh/id_ed25519_github.pub').unlink(missing_ok=True)
+    elif provider == 'github_pat':
+        (h / '.config/gh/hosts.yml').unlink(missing_ok=True)
+    else:
+        raise ValueError('Unknown provider: ' + str(provider))
+    return credential_presence(h)
+
+
+def read_authorized_keys(home=None):
+    p = (home or Path.home()) / '.ssh/authorized_keys'
+    if not p.is_file():
+        return []
+    try:
+        return [l.strip() for l in p.read_text(encoding='utf-8').splitlines() if l.strip() and not l.strip().startswith('#')]
+    except OSError:
+        return []
+
+
+def save_authorized_keys(lines, home=None):
+    if not isinstance(lines, list) or len(lines) > 64:
+        raise ValueError('Provide up to 64 public key lines.')
+    cleaned = []
+    for raw in lines:
+        if not isinstance(raw, str):
+            raise ValueError('Each key must be a string.')
+        line = raw.strip()
+        if not line or line.startswith('#'):
+            continue
+        if any(c in line for c in '\r\n\x00') or len(line) > 4096:
+            raise ValueError('Invalid SSH public key line.')
+        parts = line.split()
+        if len(parts) < 2 or parts[0] not in PUBKEY_PREFIXES:
+            raise ValueError('Only standard OpenSSH public key lines are accepted.')
+        cleaned.append(line)
+    ssh_dir = (home or Path.home()) / '.ssh'
+    ssh_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(ssh_dir, 0o700)
+    target = ssh_dir / 'authorized_keys'
+    fd, tmp = tempfile.mkstemp(dir=ssh_dir, prefix='.ak-')
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+            f.write(('\n'.join(cleaned) + '\n') if cleaned else '')
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, target)
+    finally:
+        Path(tmp).unlink(missing_ok=True)
+    return cleaned
+
+
+def read_t3_pair_handback(now=None):
+    p = Path('/run/code-swarm-t3-pair.json')
+    if not p.is_file():
+        return None
+    try:
+        data = json.loads(p.read_text(encoding='utf-8'))
+        ts = time.time() if now is None else now
+        if float(data.get('expires_at', 0)) > ts and isinstance(data.get('url'), str) and data['url'].startswith('https://'):
+            return {'url': data['url'], 'expires_in': int(float(data['expires_at']) - ts)}
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def _run_json(cmd, timeout=4):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        if r.returncode == 0 and r.stdout.strip():
+            return json.loads(r.stdout)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return None
+
+
+def run_admin_action(password, payload):
+    """Execute a narrow privileged action via sudo (-n when passwordless sudo is active, else -S -k)."""
+    helper = '/usr/local/libexec/code-swarm-settings-admin'
+    if not Path(helper).is_file():
+        raise RuntimeError('Settings admin helper is not installed.')
+    nopass = Path('/etc/sudoers.d/20-code-swarm-agent').is_file()
+    if nopass and not password:
+        cmd = ['/usr/bin/sudo', '-n', helper]
+        stdin_payload = json.dumps(payload) + '\n'
+    else:
+        if not isinstance(password, str) or not password or '\n' in password or '\r' in password or '\x00' in password:
+            raise ValueError('Enter your local administrator password.')
+        cmd = ['/usr/bin/sudo', '-S', '-k', '-p', '', helper]
+        stdin_payload = password + '\n' + json.dumps(payload) + '\n'
+    result = subprocess.run(
+        cmd,
+        input=stdin_payload,
+        capture_output=True,
+        text=True,
+        timeout=600,
+    )
+    if result.returncode != 0:
+        err = (result.stderr or '').strip()
+        if 'incorrect password' in err.lower() or 'sorry, try again' in err.lower():
+            raise PermissionError('Administrator password was rejected.')
+        try:
+            parsed = json.loads(err)
+            if parsed.get('error'):
+                raise RuntimeError(parsed['error'])
+        except ValueError:
+            pass
+        raise RuntimeError(err[-400:] or 'Privileged action failed.')
+    return json.loads(result.stdout)
+
+
+class SettingsState:
+    def __init__(self, home=None):
+        self.home = Path(home) if home else Path.home()
+        self.csrf_token = secrets.token_urlsafe(24)
+        self._lock = threading.Lock()
+        self._doctor_cache = None
+        self._doctor_at = 0.0
+
+    def doctor(self, force=False):
+        with self._lock:
+            now = time.monotonic()
+            if not force and self._doctor_cache is not None and now - self._doctor_at < 5.0:
+                return self._doctor_cache
+        cli = shutil.which('code-swarm') or str(Path(__file__).resolve().with_name('code-swarm'))
+        data = _run_json([cli, 'doctor', '--json'], timeout=6) or {'overall': 'unknown', 'checks': []}
+        with self._lock:
+            self._doctor_cache = data
+            self._doctor_at = time.monotonic()
+        return data
+
+    def doctor_share(self):
+        cli = shutil.which('code-swarm') or str(Path(__file__).resolve().with_name('code-swarm'))
+        try:
+            r = subprocess.run([cli, 'doctor', '--share'], capture_output=True, text=True, timeout=6)
+            return r.stdout
+        except (OSError, subprocess.SubprocessError):
+            return 'Doctor report unavailable.\n'
+
+    def snapshot(self):
+        tz = Path('/etc/timezone').read_text(encoding='utf-8').strip() if Path('/etc/timezone').is_file() else 'unknown'
+        enrollment = None
+        ep = Path('/var/lib/code-swarm/enrollment-status.json')
+        if ep.is_file():
+            try:
+                enrollment = json.loads(ep.read_text(encoding='utf-8'))
+            except (OSError, ValueError):
+                pass
+        space_cli = shutil.which('code-swarm-space') or str(Path(__file__).resolve().with_name('code-swarm-space'))
+        spaces = _run_json([space_cli, 'list', '--json'], timeout=3) or []
+        return {
+            'csrf_token': self.csrf_token,
+            'identity': {
+                'computer_name': read_name() or None,
+                'hostname': socket.gethostname(),
+                'timezone': tz,
+            },
+            'workflow': read_workflow(self.home),
+            'installed_tools': [name for name, binary in TOOL_BINARIES.items() if shutil.which(binary)],
+            'credentials': credential_presence(self.home),
+            'enrollment': enrollment,
+            't3_pair': read_t3_pair_handback(),
+            'agent_mode': {
+                'enabled': Path('/etc/code-swarm/agent-mode').is_file(),
+                'passwordless_sudo': Path('/etc/sudoers.d/20-code-swarm-agent').is_file(),
+            },
+            'screens': spaces,
+            'authorized_keys': read_authorized_keys(self.home),
+            'doctor': self.doctor(),
+            'history': read_events(limit=20),
+        }
+
+
+def make_handler(state, port):
+    sroot = static_root()
+    assets = {
+        '/': ('text/html', (sroot / 'index.html').read_bytes()),
+        '/app.js': ('text/javascript', (sroot / 'app.js').read_bytes()),
+        '/style.css': ('text/css', (sroot / 'style.css').read_bytes()),
+    }
+
+    def valid_host(host):
+        if not host:
+            return False
+        if host in (f'127.0.0.1:{port}', f'localhost:{port}'):
+            return True
+        return bool(re.fullmatch(r'[a-zA-Z0-9.-]+\.ts\.net(?::443)?', host))
+
+    def norm_path(raw):
+        path = raw.split('?', 1)[0]
+        if path == '/settings':
+            return '/'
+        if path.startswith('/settings/'):
+            return path[len('/settings'):]
+        return path
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        timeout = 10
+
+        def log_message(self, *_args):
+            pass
+
+        def _send(self, code, body, content_type='application/json'):
+            payload = body if isinstance(body, bytes) else json.dumps(body).encode('utf-8')
+            self.send_response(code)
+            self.send_header('Content-Type', content_type + '; charset=utf-8')
+            self.send_header('Content-Length', str(len(payload)))
+            self.send_header('Cache-Control', 'no-store')
+            self.send_header('X-Content-Type-Options', 'nosniff')
+            self.send_header('X-Frame-Options', 'DENY')
+            self.send_header('Content-Security-Policy', "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def do_GET(self):
+            if not valid_host(self.headers.get('Host', '')):
+                self.send_error(403); return
+            path = norm_path(self.path)
+            if path == '/api/state':
+                self._send(200, state.snapshot()); return
+            if path == '/api/doctor/share':
+                self._send(200, state.doctor_share().encode('utf-8'), 'text/plain'); return
+            if path in assets:
+                ctype, data = assets[path]
+                self._send(200, data, ctype); return
+            self.send_error(404)
+
+        def do_POST(self):
+            if not valid_host(self.headers.get('Host', '')):
+                self.send_error(403); return
+            if self.headers.get('X-CodeSwarm-CSRF') != state.csrf_token:
+                self._send(403, {'error': 'Invalid or missing CSRF token.'}); return
+            try:
+                length = int(self.headers.get('Content-Length', '0'))
+                if not 0 <= length <= 65536:
+                    raise ValueError('Request body too large.')
+                body = json.loads(self.rfile.read(length).decode('utf-8') or '{}')
+            except (ValueError, UnicodeDecodeError) as exc:
+                self._send(400, {'error': str(exc)}); return
+
+            path = norm_path(self.path)
+            try:
+                if path == '/api/workflow':
+                    saved = save_workflow(body.get('startup'), body.get('disabled_tools'), home=state.home)
+                    self._send(200, {'ok': True, 'workflow': saved}); return
+                if path == '/api/credentials/clear':
+                    creds = clear_credential(body.get('provider'), home=state.home)
+                    self._send(200, {'ok': True, 'credentials': creds}); return
+                if path == '/api/authorized-keys':
+                    keys = save_authorized_keys(body.get('keys', []), home=state.home)
+                    self._send(200, {'ok': True, 'authorized_keys': keys}); return
+                if path == '/api/screens/close':
+                    sid = str(body.get('id', ''))
+                    if not re.fullmatch(r'sp-[a-f0-9]{8}', sid):
+                        raise ValueError('Invalid space id.')
+                    space_cli = shutil.which('code-swarm-space') or str(Path(__file__).resolve().with_name('code-swarm-space'))
+                    subprocess.run([space_cli, 'close', sid], check=True, capture_output=True, timeout=5)
+                    self._send(200, {'ok': True}); return
+                if path == '/api/screens/watch':
+                    sid = str(body.get('id', ''))
+                    if not re.fullmatch(r'sp-[a-f0-9]{8}', sid):
+                        raise ValueError('Invalid space id.')
+                    space_cli = shutil.which('code-swarm-space') or str(Path(__file__).resolve().with_name('code-swarm-space'))
+                    cmd = [space_cli, 'watch', sid, '--json'] + (['--takeover'] if body.get('takeover') else [])
+                    out = subprocess.check_output(cmd, text=True, timeout=5)
+                    self._send(200, {'ok': True, 'space': json.loads(out)}); return
+                if path == '/api/admin':
+                    password = body.get('password', '')
+                    admin_payload = {k: v for k, v in body.items() if k != 'password'}
+                    result = run_admin_action(password, admin_payload)
+                    state.doctor(force=True)
+                    self._send(200, {'ok': True, 'result': result}); return
+                self.send_error(404)
+            except PermissionError as exc:
+                self._send(403, {'error': str(exc)})
+            except (ValueError, RuntimeError, OSError, subprocess.SubprocessError) as exc:
+                self._send(400, {'error': str(exc)})
+
+    return Handler
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--port', type=int, default=8766)
+    args = p.parse_args()
+    server = http.server.ThreadingHTTPServer(('127.0.0.1', args.port), make_handler(SettingsState(), args.port))
+    print(f'CodeSwarm Settings: http://127.0.0.1:{args.port}', flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+
+
+if __name__ == '__main__':
+    main()

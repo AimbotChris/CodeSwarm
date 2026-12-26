@@ -11,6 +11,47 @@ class FleetTests(unittest.TestCase):
  def row(self):return m.peer_row(self.peer,self.config,self.probe,1000)
  def test_fresh_password_gate(self):
   r=self.row();self.assertIsNotNone(r['desktop_url']);self.assertEqual(r['worker'],'unknown');self.assertEqual(r['app'],'running');self.assertEqual(r['t3'],'unknown')
+ def test_private_desktop_paths_and_root_probe(self):
+  seen=[]
+  def probe(url,method='GET'):
+   seen.append((method,url))
+   return (401,b'') if method=='HEAD' else (200,json.dumps(self.status).encode())
+  for configured in ('https://mini.example.ts.net/', 'https://mini.example.ts.net/desktop/desktop.html'):
+   seen.clear()
+   self.config['mini.example.ts.net']['desktop_url']=configured
+   r=m.peer_row(self.peer,self.config,probe,1000)
+   self.assertEqual(r['desktop_url'],'https://mini.example.ts.net/desktop/desktop.html')
+   self.assertIn(('HEAD','https://mini.example.ts.net/desktop/desktop.html'),seen)
+ def test_configured_workers_prioritized_over_100_peer_cap(self):
+  import tempfile
+  peers={f'k{i}':{'HostName':f'aaa-{i:03d}','DNSName':f'aaa-{i:03d}.example.ts.net.','Online':True} for i in range(120)}
+  peers['target']={'HostName':'zzz-worker','DNSName':'zzz-worker.example.ts.net.','Online':True}
+  with tempfile.TemporaryDirectory() as temp:
+   cfg=pathlib.Path(temp)/'workers.json'
+   cfg.write_text(json.dumps({'zzz-worker.example.ts.net':{'desktop_url':'https://zzz-worker.example.ts.net/','status_url':'https://zzz-worker.example.ts.net/code-swarm-status'}}))
+   fleet=m.Fleet(cfg)
+   with patch.object(m,'tailscale_status',return_value=({'Peer':peers},None)), \
+        patch.object(m,'bounded_probes',side_effect=lambda ps,c,budget=10:[{'hostname':p['DNSName'].rstrip('.')} for p in ps]):
+    snap=fleet.snapshot()
+   hosts=[d['hostname'] for d in snap['devices']]
+   self.assertEqual(len(hosts),100)
+   self.assertIn('zzz-worker.example.ts.net',hosts)
+ def test_concurrent_real_refresh_coalesces_instead_of_clearing(self):
+  import threading
+  fleet=m.Fleet(pathlib.Path('/nonexistent'))
+  started=threading.Event(); release=threading.Event()
+  def slow_ts():
+   started.set(); release.wait(2)
+   return ({'Peer':{}}, None)
+  results=[]
+  with patch.object(m,'tailscale_status',side_effect=slow_ts):
+   t=threading.Thread(target=lambda:results.append(fleet.snapshot()))
+   t.start(); started.wait(2)
+   t2=threading.Thread(target=lambda:results.append(fleet.snapshot()))
+   t2.start(); time.sleep(.05); release.set()
+   t.join(3); t2.join(3)
+  self.assertEqual(len(results),2)
+  self.assertIsNone(results[0]['error']); self.assertIsNone(results[1]['error'])
  def test_unconfigured(self):self.assertEqual(m.peer_row(self.peer,{})['desktop'],'unknown')
  def test_offline_no_probe(self):
   self.peer['Online']=False;r=self.row();self.assertIsNone(r['desktop_url']);self.assertEqual(r['app'],'unknown')

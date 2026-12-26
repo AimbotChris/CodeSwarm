@@ -1,0 +1,89 @@
+#!/usr/bin/python3
+"""Owner opt-in UI for unattended Agent Mode (resilience, tuning, WAN firewall)."""
+import json
+import queue
+import subprocess
+import threading
+import tkinter as tk
+from tkinter import ttk
+
+HELPER = '/usr/local/libexec/code-swarm-agent-mode-helper'
+
+
+def main():
+    root = tk.Tk()
+    root.title('Agent Mode — CodeSwarm OS')
+    root.geometry('740x640')
+    root.minsize(640, 540)
+    from codeswarm_identity import read_name
+    from codeswarm_ui import apply_theme, scroll_frame
+    apply_theme(root)
+    frame = scroll_frame(root, padding=24)
+
+    ttk.Label(frame, text='Unattended Agent Mode', font=('DejaVu Sans', 20, 'bold')).pack(anchor='w')
+    name = read_name()
+    if name:
+        ttk.Label(frame, text=name, style='Muted.TLabel', wraplength=640).pack(anchor='w', pady=(6, 0))
+    ttk.Label(
+        frame,
+        text=(
+            'Approve Agent Mode when this computer runs coding agents unattended:\n'
+            '• Enables passwordless sudo for your account (autonomous package & service work)\n'
+            '• Disables sleep, suspend, and hibernation\n'
+            '• Sets CPU governor to performance and enables kernel panic auto-reboot (10s)\n'
+            '• Raises inotify watch limits and enables browser sandbox user namespaces\n'
+            '• Enables boot-time T3 Code, Settings, and virtual screen services without desktop login (linger)\n'
+            '• Enables Debian security-only unattended updates (no auto-reboot) and WAN-deny firewall\n\n'
+            'Your local root account stays locked and encrypted keyring stays unchanged.'
+        ),
+        wraplength=640,
+        padding=(0, 14),
+    ).pack(anchor='w')
+
+    status_var = tk.StringVar(value='Checking Agent Mode status…')
+    ttk.Label(frame, textvariable=status_var, style='Muted.TLabel', wraplength=640, padding=(0, 8)).pack(anchor='w')
+    events = queue.Queue()
+
+    def load_status():
+        def work():
+            try:
+                r = subprocess.run([HELPER, 'status'], capture_output=True, text=True, timeout=10)
+                events.put(('status', json.loads(r.stdout)))
+            except Exception:
+                events.put(('status', {'message': 'Could not read Agent Mode status.'}))
+        threading.Thread(target=work, daemon=True).start()
+
+    def apply(action):
+        enable_btn.configure(state='disabled')
+        disable_btn.configure(state='disabled')
+        status_var.set('Approve the system password prompt to apply Agent Mode…')
+        def work():
+            try:
+                r = subprocess.run(['/usr/bin/pkexec', HELPER, action], capture_output=True, text=True, timeout=120)
+                events.put(('action', json.loads(r.stdout)))
+            except Exception:
+                events.put(('action', {'message': 'Approval was canceled or did not finish. Nothing changed.'}))
+        threading.Thread(target=work, daemon=True).start()
+
+    enable_btn = ttk.Button(frame, text='Approve and enable Agent Mode', style='Primary.TButton', command=lambda: apply('enable'))
+    enable_btn.pack(fill='x', pady=(10, 8))
+    disable_btn = ttk.Button(frame, text='Turn Agent Mode off', command=lambda: apply('disable'))
+    disable_btn.pack(fill='x', pady=(0, 12))
+    ttk.Button(frame, text='Close', command=root.destroy).pack(anchor='w')
+
+    def drain():
+        while not events.empty():
+            kind, data = events.get()
+            status_var.set(data.get('message', ''))
+            if kind == 'action':
+                enable_btn.configure(state='normal')
+                disable_btn.configure(state='normal')
+        root.after(250, drain)
+
+    load_status()
+    drain()
+    root.mainloop()
+
+
+if __name__ == '__main__':
+    main()

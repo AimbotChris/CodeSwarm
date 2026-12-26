@@ -35,3 +35,12 @@ an upstream default branch has the same terms. Provider accounts, paid services
 and subscriptions are supplied separately by the user.
 
 CodeSwarm is independent and is not endorsed by these vendors or projects.
+
+### Wireless firmware coverage
+
+The image recipe explicitly includes Debian-packaged firmware for Intel iwlwifi,
+Realtek, Qualcomm/Atheros, Broadcom brcm80211, MediaTek/Ralink, Marvell, TI and
+ZyDAS. These retain each package's upstream license and Debian copyright files;
+review redistribution terms when distributing an image. CodeSwarm does not bundle
+proprietary Broadcom wl/DKMS drivers or accept external firmware-download license
+prompts. See docs/NETWORKING.md for coverage boundaries.

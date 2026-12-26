@@ -52,12 +52,14 @@ class RecipeTests(unittest.TestCase):
             (root / 'builder').mkdir()
             (root / 'builder/source-files.txt').write_text('app.py\n')
             (root / 'app.py').write_text('print("synthetic")\n')
+            (root / 'app.py').chmod(0o755)
             (root / 'private-auth.json').write_text('synthetic excluded content')
             selection = dict(schema=1, tools=['opencode'], startup='opencode')
             destination = root / 'source.tar'
             r['bundle'](destination, selection, root)
             with tarfile.open(destination) as tar:
                 self.assertEqual(set(tar.getnames()), {'app.py', 'config/workflow.json', 'source-sha256.json'})
+                self.assertEqual(tar.getmember('app.py').mode, 0o755)
                 self.assertEqual(json.load(tar.extractfile('config/workflow.json')), selection)
                 hashes = json.load(tar.extractfile('source-sha256.json'))
                 for name, expected in hashes.items():

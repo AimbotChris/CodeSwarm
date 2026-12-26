@@ -10,6 +10,12 @@ def configure(source, root):
     runpy.run_path(str(source / 'scripts/toolchain.py'))['stage'](source, root)
 
 
+    def copy_file(path, origin, mode=0o644):
+        target = root / 'config/includes.chroot' / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes((source / origin).read_bytes())
+        target.chmod(mode)
+
     def write_workflow(path, text, mode=0o644):
         target = root / 'config/includes.chroot' / path
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -18,12 +24,12 @@ def configure(source, root):
         target.chmod(mode)
 
 
-    write_workflow('usr/local/bin/code-swarm-workflow', (source / 'product/code-swarm-workflow').read_text(), 0o755)
-    write_workflow('usr/local/bin/code-swarm-t3-open', (source / 'product/code-swarm-t3-open').read_text(), 0o755)
-    write_workflow('usr/local/bin/code-swarm-t3-pair', (source / 'product/code-swarm-t3-pair').read_text(), 0o755)
-    write_workflow('usr/share/code-swarm/WORKFLOWS.md', (source / 'docs/WORKFLOWS.md').read_text())
+    copy_file('usr/local/bin/code-swarm-workflow', 'product/code-swarm-workflow', 0o755)
+    copy_file('usr/local/bin/code-swarm-t3-open', 'product/code-swarm-t3-open', 0o755)
+    copy_file('usr/local/bin/code-swarm-t3-pair', 'product/code-swarm-t3-pair', 0o755)
+    copy_file('usr/share/code-swarm/WORKFLOWS.md', 'docs/WORKFLOWS.md')
     for name in ['LICENSE', 'THIRD-PARTY.md']:
-        write_workflow('usr/share/doc/code-swarm/' + name, (source / name).read_text())
+        copy_file('usr/share/doc/code-swarm/' + name, name)
     write_workflow('etc/code-swarm/workflow.json', json.dumps(selection, indent=2) + '\n')
     write_workflow('etc/skel/.config/code-swarm/workflow.json', json.dumps({'startup': selection['startup']}) + '\n')
     write_workflow('etc/systemd/user/code-swarm-t3.service', '''[Unit]

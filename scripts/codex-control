@@ -13,9 +13,11 @@ with open(base/'lock','a') as lock:
  fcntl.flock(lock,fcntl.LOCK_EX)
  raw=pathlib.Path(sys.argv[1]).read_bytes()
  if len(raw)>16384:raise SystemExit('permit too large')
+ raw_sig=pathlib.Path(sys.argv[2]).read_bytes()
+ if len(raw_sig)>16384:raise SystemExit('signature too large')
  # Copy inputs under root lock before verifying; never parse one file and verify another.
  message=base/'permit-input';message.write_bytes(raw)
- sig=base/'permit-input.sig';sig.write_bytes(pathlib.Path(sys.argv[2]).read_bytes())
+ sig=base/'permit-input.sig';sig.write_bytes(raw_sig)
  subprocess.run(['openssl','pkeyutl','-verify','-pubin','-inkey',str(trust),'-rawin','-in',str(message),'-sigfile',str(sig)],check=True)
  p=json.loads(raw);now=int(time.time());device=pathlib.Path('/etc/machine-id').read_text().strip()
  pending=(base/'pending').read_text().strip()

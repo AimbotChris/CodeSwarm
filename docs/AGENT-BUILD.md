@@ -1,10 +1,24 @@
-# Agent-guided local ISO build
+# Agent-guided & Studio local ISO build
 
-This is the runbook behind the README's copyable prompt. The user answers a few
-questions in their existing coding agent. There is no separate app, hosted builder,
-uploaded recipe, hosted ISO, or account service.
+Use either **CodeSwarm Studio** (local browser wizard) or your coding agent to
+configure and build a CodeSwarm ISO locally. There is no hosted builder, uploaded
+recipe, hosted ISO, or cloud account service.
 
-## Ask only what you need
+## Fastest option: CodeSwarm Studio (local web onboarding UI)
+
+```sh
+python3 builder/onboard.py
+```
+
+This opens a 5-step local web studio at `http://127.0.0.1:8767` (loopback-only,
+CSRF-protected, zero external dependencies):
+1. **Box & Identity:** auto-detects your Git identity, timezone, and `~/.ssh/*.pub` public keys; lets you name the computer and optionally hash the Linux owner password.
+2. **Tools & Mode:** pick tools, startup choice, **Agent Mode** (no sleep, performance CPU, panic reboot, linger, WAN firewall, Debian security-only updates, passwordless `sudo`), optional **Unattended Single-Disk Install** (`SINGLE-DISK-ERASE`, fails closed if `!= 1` non-USB internal disk), and first-boot **Settings & Private Desktop** web password.
+3. **Networks & Sign-Ins:** optional per-box Wi-Fi, Tailscale auth/OAuth key, Claude `setup-token`/API key, Codex API key or throwaway device-auth mint, OpenCode JSON, and per-box GitHub SSH keypair (+ optional `gh ssh-key add` and PAT).
+4. **Review ONE Plan & Assemble:** reviews every item by source (never displaying secrets), packs `code-swarm-enrollment.tar` (`0600`) + `recipe.json` + `REVOKE.md` into a mode-`0700` folder outside the repo.
+5. **Build & Flash:** runs clean ISO build once, personalizes in ~2 seconds via ISO-root `xorriso`, and lists external physical USB drives for safe `flash-usb`.
+
+## Ask only what you need (agent-guided CLI flow)
 
 Inspect the host OS, CPU, available memory/disk and existing virtualization tools
 yourself. Do not ask the user to diagnose their computer or choose a hypervisor.
@@ -14,21 +28,25 @@ Then ask in plain language:
    OpenCode, and Development tools. Explain that Git, a browser, a terminal and
    recovery tools come with every image. Development tools adds Node.js/npm and a
    C/C++ compiler. If unsure, suggest T3 Code as the daily workflow, with Codex CLI
-   so T3 has a provider. ChatGPT stays optional.
+   or Claude Code so T3 has a provider. ChatGPT stays optional.
 2. **What should open when you log in?** Offer one selected tool, Terminal, or Home
    only. Suggest T3 Code unless the user wants something else. Explain that it can
    be changed after installation.
+3. **Public workstation ISO or personalized agent-box ISO?**
+   - **Public workstation ISO:** stays 100% credential-free and interactive.
+   - **Personalized agent-box ISO:** collect per-box revocable credentials via
+     `python3 builder/onboard.py` or `python3 builder/collect.py` (mode-`0600` files
+     or hidden prompts only—never paste secrets into chat, git, or argv), then
+     remaster the clean ISO in ~2 seconds with `builder/mac.py personalize --bundle ...`.
 
 Use answers already supplied instead of repeating questions. If T3 is selected
 without a bundled provider, ask which of Codex CLI, Claude Code or OpenCode to add.
-Do not silently add an unchecked provider. Use a new folder in Downloads for output
-unless the user supplies another location. Only ask about the folder if necessary.
-Summarize their choices once before starting substantial downloads.
+Do not silently add an unchecked provider. Use a new folder outside the repo for output
+unless the user supplies another location. Summarize their choices in ONE plan before
+collecting secrets or starting substantial downloads.
 
-Do not ask for provider credentials, API keys, Tailscale keys or signed-in profiles.
-These are configured after OS installation. Do not automatically accept a default
-checklist as the user's answer. `BUILD-MY-ISO.md` is a recipe template for the agent
-to fill, not another form the user must complete.
+Do not automatically accept a default checklist as the user's answer. `BUILD-MY-ISO.md`
+is a recipe template for the agent to fill, not another form the user must complete.
 
 ## Save a recipe and check it
 

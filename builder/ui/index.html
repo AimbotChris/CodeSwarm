@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>CodeSwarm Studio — Onboarding &amp; ISO Builder</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand-block">
+        <div class="logo-dot" aria-hidden="true"></div>
+        <div>
+          <h1>CodeSwarm Studio</h1>
+          <p class="subtitle">Zero-touch agent box onboarding · 100% local · secrets never leave your machine</p>
+        </div>
+      </div>
+      <div id="preflight" class="preflight" aria-label="Host readiness">
+        <span class="pill">Inspecting host…</span>
+      </div>
+    </header>
+
+    <nav class="stepper" role="tablist" aria-label="Onboarding steps">
+      <button class="step active" data-step="1" type="button"><span>1</span>Box &amp; Identity</button>
+      <button class="step" data-step="2" type="button"><span>2</span>Tools &amp; Mode</button>
+      <button class="step" data-step="3" type="button"><span>3</span>Networks &amp; Sign-Ins</button>
+      <button class="step" data-step="4" type="button"><span>4</span>Review &amp; Bundle</button>
+      <button class="step" data-step="5" type="button"><span>5</span>Build &amp; Flash</button>
+    </nav>
+
+    <p id="toast" class="toast" role="status" aria-live="polite" hidden></p>
+
+    <!-- STEP 1 -->
+    <section class="panel" data-panel="1">
+      <div class="panel-head">
+        <h2>Name your box &amp; set up the owner account</h2>
+        <p class="muted">We auto-detected your Git identity, timezone, and SSH public keys. Everything stays local.</p>
+      </div>
+      <div class="grid-2">
+        <div class="card">
+          <h3>Computer Identity</h3>
+          <label>Friendly computer name
+            <input id="computer_name" type="text" maxlength="48" placeholder="e.g. Office Mini or Atlas">
+          </label>
+          <label>Linux hostname <small class="muted">(auto-filled from name)</small>
+            <input id="hostname" type="text" maxlength="40" placeholder="e.g. office-mini">
+          </label>
+          <label>Timezone
+            <input id="timezone" type="text" placeholder="America/New_York">
+          </label>
+        </div>
+        <div class="card">
+          <h3>Owner Linux Account</h3>
+          <label>Linux username
+            <input id="username" type="text" maxlength="32" placeholder="chris">
+          </label>
+          <label>Owner Linux password <small class="muted">(hashed with SHA-512; root stays locked)</small>
+            <div class="pass-row">
+              <input id="linux_password" type="password" autocomplete="new-password" placeholder="Optional — leave blank to prompt at install">
+              <button class="ghost small toggle-vis" data-for="linux_password" type="button">Show</button>
+            </div>
+          </label>
+          <div class="grid-2 compact">
+            <label>Git user.name
+              <input id="git_name" type="text" placeholder="Your Name">
+            </label>
+            <label>Git user.email
+              <input id="git_email" type="email" placeholder="you@example.com">
+            </label>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="row-between">
+          <div>
+            <h3>Your SSH Public Keys <small class="muted">(for passwordless SSH into the box)</small></h3>
+            <p class="muted small">Public keys only (<code>*.pub</code>) — private keys are never read.</p>
+          </div>
+          <label class="switch-inline"><input id="generate_ssh_host_key" type="checkbox" checked> Generate unique per-box SSH host key</label>
+        </div>
+        <div id="ssh-pubkey-list" class="check-list"></div>
+        <label>Extra SSH public keys <small class="muted">(optional, one per line)</small>
+          <textarea id="extra_ssh_keys" rows="2" placeholder="ssh-ed25519 AAAA... you@laptop"></textarea>
+        </label>
+      </div>
+      <div class="nav-row">
+        <span></span>
+        <button class="primary next-btn" data-next="2" type="button">Continue to Tools &amp; Mode →</button>
+      </div>
+    </section>
+
+    <!-- STEP 2 -->
+    <section class="panel" data-panel="2" hidden>
+      <div class="panel-head">
+        <h2>Choose tools &amp; autonomous agent behavior</h2>
+        <p class="muted">Pick which coding tools to stage and whether this box should run completely unattended.</p>
+      </div>
+      <div class="card">
+        <h3>Bundled Tools</h3>
+        <div class="tool-grid" id="tool-grid">
+          <label class="tool-tile"><input type="checkbox" value="t3" checked><strong>T3 Code</strong><span>Loopback orchestration server + pairing</span></label>
+          <label class="tool-tile"><input type="checkbox" value="claude" checked><strong>Claude Code</strong><span>Anthropic native CLI</span></label>
+          <label class="tool-tile"><input type="checkbox" value="codex" checked><strong>Codex CLI</strong><span>OpenAI Rust native CLI</span></label>
+          <label class="tool-tile"><input type="checkbox" value="opencode" checked><strong>OpenCode</strong><span>Multi-provider CLI</span></label>
+          <label class="tool-tile"><input type="checkbox" value="development" checked><strong>Dev Toolchain</strong><span>Node.js, npm, build-essential</span></label>
+          <label class="tool-tile"><input type="checkbox" value="chatgpt"><strong>ChatGPT Desktop</strong><span>Heavyweight GUI app (optional)</span></label>
+        </div>
+        <label class="inline-select">Open at desktop login
+          <select id="startup">
+            <option value="t3" selected>T3 Code</option>
+            <option value="claude">Claude Code</option>
+            <option value="codex">Codex CLI</option>
+            <option value="opencode">OpenCode</option>
+            <option value="chatgpt">ChatGPT Desktop</option>
+            <option value="terminal">Terminal</option>
+            <option value="none">Home only (headless friendly)</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>Autonomous Agent Mode</h3>
+          <label class="toggle-card">
+            <input id="agent_mode" type="checkbox" checked>
+            <div>
+              <strong>Enable Agent Mode on first boot</strong>
+              <p class="muted small">Disables sleep, sets performance CPU governor, auto-reboots on kernel panic, boots T3/Settings/Screens via linger, enables WAN-deny firewall &amp; Debian security-only patches.</p>
+            </div>
+          </label>
+          <label class="toggle-card">
+            <input id="passwordless_sudo" type="checkbox" checked>
+            <div>
+              <strong>Passwordless <code>sudo</code> for autonomous agents</strong>
+              <p class="muted small">Installs <code>/etc/sudoers.d/20-code-swarm-agent</code> (validated with <code>visudo</code>) so agents can install packages &amp; manage services without blocking.</p>
+            </div>
+          </label>
+        </div>
+
+        <div class="card">
+          <h3>Zero-Touch Install &amp; First-Boot Web UI</h3>
+          <label class="toggle-card">
+            <input id="unattended_single_disk" type="checkbox">
+            <div>
+              <strong>Unattended Single-Disk Install</strong>
+              <p class="muted small">Auto-installs <em>only</em> when exactly 1 non-USB internal disk is detected. Fails closed to interactive chooser if 0 or 2+ internal disks exist.</p>
+            </div>
+          </label>
+          <div id="single-disk-confirm-box" class="warn-box" hidden>
+            <label>Type <code>SINGLE-DISK-ERASE</code> to confirm:
+              <input id="single_disk_confirm" type="text" placeholder="SINGLE-DISK-ERASE">
+            </label>
+          </div>
+          <label>Settings &amp; Private Desktop Web Password <small class="muted">(12–72 chars; enables <code>https://&lt;box&gt;.ts.net/settings/</code> on boot)</small>
+            <div class="pass-row">
+              <input id="web_password" type="password" autocomplete="new-password" placeholder="Choose a 12+ character web password">
+              <button class="ghost small toggle-vis" data-for="web_password" type="button">Show</button>
+            </div>
+          </label>
+        </div>
+      </div>
+
+      <div class="nav-row">
+        <button class="ghost next-btn" data-next="1" type="button">← Back</button>
+        <button class="primary next-btn" data-next="3" type="button">Continue to Networks &amp; Sign-Ins →</button>
+      </div>
+    </section>
+
+    <!-- STEP 3 -->
+    <section class="panel" data-panel="3" hidden>
+      <div class="panel-head">
+        <h2>Bake network &amp; provider sign-ins</h2>
+        <p class="muted">Every item is optional, per-box, individually revocable (tracked in <code>REVOKE.md</code>), and deleted from the bundle on first boot.</p>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>Wi-Fi <small class="muted">(skip if using Ethernet)</small></h3>
+          <label>Wi-Fi Network Name (SSID)
+            <input id="wifi_ssid" type="text" maxlength="32" placeholder="MyHomeWiFi">
+          </label>
+          <label>Wi-Fi Passphrase
+            <div class="pass-row">
+              <input id="wifi_password" type="password" autocomplete="off" placeholder="8–63 characters">
+              <button class="ghost small toggle-vis" data-for="wifi_password" type="button">Show</button>
+            </div>
+          </label>
+        </div>
+
+        <div class="card">
+          <div class="row-between">
+            <h3>Tailscale</h3>
+            <a class="link-btn" href="https://login.tailscale.com/admin/settings/keys" target="_blank" rel="noopener noreferrer">Create key ↗</a>
+          </div>
+          <label>Auth Key or OAuth Client Secret
+            <div class="pass-row">
+              <input id="tailscale_key" type="password" autocomplete="off" placeholder="tskey-auth-... or tskey-client-...">
+              <button class="ghost small toggle-vis" data-for="tailscale_key" type="button">Show</button>
+            </div>
+          </label>
+          <label>Optional ACL Tags <small class="muted">(e.g. tag:codeswarm)</small>
+            <input id="tailscale_tags" type="text" placeholder="tag:codeswarm">
+          </label>
+        </div>
+
+        <div class="card">
+          <h3>Claude Code</h3>
+          <div class="row-between">
+            <label class="radio-inline"><input type="radio" name="claude_kind" value="oauth" checked> Subscription (<code>claude setup-token</code>)</label>
+            <label class="radio-inline"><input type="radio" name="claude_kind" value="api"> API Key</label>
+          </div>
+          <p class="muted small">Run <code>claude setup-token</code> in a terminal to mint a dedicated revocable token for this box.</p>
+          <label>Claude Token / API Key
+            <div class="pass-row">
+              <input id="claude_token" type="password" autocomplete="off" placeholder="Paste setup-token or sk-ant-...">
+              <button class="ghost small toggle-vis" data-for="claude_token" type="button">Show</button>
+            </div>
+          </label>
+        </div>
+
+        <div class="card">
+          <h3>Codex CLI</h3>
+          <label>OpenAI API Key <small class="muted">(recommended default)</small>
+            <div class="pass-row">
+              <input id="openai_api_key" type="password" autocomplete="off" placeholder="sk-...">
+              <button class="ghost small toggle-vis" data-for="openai_api_key" type="button">Show</button>
+            </div>
+          </label>
+          <div class="divider">or mint a dedicated ChatGPT subscription session</div>
+          <div class="row-between">
+            <button id="mint-codex-btn" class="ghost small" type="button">Mint Throwaway Device-Auth</button>
+            <span id="codex-mint-status" class="muted small">Never touches your host Codex profile</span>
+          </div>
+          <pre id="codex-mint-log" class="console small-console" hidden></pre>
+        </div>
+
+        <div class="card">
+          <h3>GitHub</h3>
+          <label class="toggle-card">
+            <input id="generate_github_key" type="checkbox" checked>
+            <div>
+              <strong>Generate per-box GitHub SSH key</strong>
+              <p class="muted small">Fresh ed25519 key installed at <code>~/.ssh/id_ed25519_github</code>.</p>
+            </div>
+          </label>
+          <label class="toggle-card">
+            <input id="add_github_key" type="checkbox">
+            <div>
+              <strong>Auto-add public key via <code>gh ssh-key add</code></strong>
+              <p id="gh-hint" class="muted small">Requires authenticated <code>gh</code> CLI on this machine.</p>
+            </div>
+          </label>
+          <label>Optional Fine-Grained GitHub PAT <small class="muted">(only if you want <code>gh</code> API on box)</small>
+            <div class="pass-row">
+              <input id="github_pat" type="password" autocomplete="off" placeholder="github_pat_...">
+              <button class="ghost small toggle-vis" data-for="github_pat" type="button">Show</button>
+            </div>
+          </label>
+        </div>
+
+        <div class="card">
+          <h3>OpenCode <small class="muted">(optional)</small></h3>
+          <label>Provider Auth JSON
+            <textarea id="opencode_auth_json" rows="4" placeholder='{"openai":{"type":"api","key":"..."}}'></textarea>
+          </label>
+        </div>
+      </div>
+
+      <div class="nav-row">
+        <button class="ghost next-btn" data-next="2" type="button">← Back</button>
+        <button class="primary next-btn" data-next="4" type="button">Review ONE Plan →</button>
+      </div>
+    </section>
+
+    <!-- STEP 4 -->
+    <section class="panel" data-panel="4" hidden>
+      <div class="panel-head">
+        <h2>Review your one-shot plan</h2>
+        <p class="muted">Confirm everything below. Secret values are never displayed or logged. One click assembles your recipe, encrypted/mode-0600 bundle, and <code>REVOKE.md</code>.</p>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>System &amp; Tools Summary</h3>
+          <dl id="plan-system" class="summary-list"></dl>
+        </div>
+        <div class="card">
+          <h3>Baked Enrollment Items (by Source)</h3>
+          <dl id="plan-items" class="summary-list"></dl>
+        </div>
+      </div>
+
+      <div class="card">
+        <label>Local Output Folder <small class="muted">(strictly outside the Git repo, created mode 0700)</small>
+          <input id="output_base" type="text">
+        </label>
+        <div class="action-bar">
+          <button id="assemble-btn" class="primary large" type="button">Assemble Enrollment Bundle &amp; Recipe</button>
+        </div>
+      </div>
+
+      <div id="bundle-result" class="card success-card" hidden>
+        <div class="row-between">
+          <h3>Bundle Ready</h3>
+          <span id="res-box-id" class="pill ok"></span>
+        </div>
+        <p id="res-paths" class="muted small mono-inline"></p>
+        <div class="row-between">
+          <h4>Generated <code>REVOKE.md</code></h4>
+          <button id="copy-revoke" class="ghost small" type="button">Copy REVOKE.md</button>
+        </div>
+        <pre id="res-revoke" class="console small-console"></pre>
+        <div class="nav-row">
+          <span></span>
+          <button class="primary next-btn" data-next="5" type="button">Proceed to Build ISO &amp; Flash USB →</button>
+        </div>
+      </div>
+
+      <div class="nav-row">
+        <button class="ghost next-btn" data-next="3" type="button">← Back</button>
+        <button class="ghost next-btn" data-next="5" type="button">Skip to Build &amp; Flash →</button>
+      </div>
+    </section>
+
+    <!-- STEP 5 -->
+    <section class="panel" data-panel="5" hidden>
+      <div class="panel-head">
+        <h2>Build ISO &amp; Flash USB</h2>
+        <p class="muted">Build the clean Debian amd64 ISO once in the isolated Lima VM, then personalize in ~2 seconds whenever you add a new box.</p>
+      </div>
+
+      <div class="grid-3">
+        <div class="card">
+          <span class="step-badge">A · Once per release</span>
+          <h3>Build Clean Base ISO</h3>
+          <p class="muted small">Runs Debian 13 amd64 <code>live-build</code> inside the isolated <code>codeswarm-builder-v1</code> VM (no credentials inside).</p>
+          <button id="btn-build-clean" class="ghost full" type="button">Build Clean Base ISO</button>
+        </div>
+
+        <div class="card">
+          <span class="step-badge ok">B · ~2 seconds</span>
+          <h3>Personalize Private ISO</h3>
+          <p class="muted small">Maps your <code>code-swarm-enrollment.tar</code> directly onto the ISO root via <code>xorriso</code> and outputs <code>REVOKE.md</code>.</p>
+          <label>Type <code>PRIVATE</code> to confirm:
+            <input id="personalize-confirm" type="text" placeholder="PRIVATE">
+          </label>
+          <button id="btn-personalize" class="primary full" type="button">Personalize Private ISO</button>
+        </div>
+
+        <div class="card">
+          <span class="step-badge">C · Removable USB only</span>
+          <h3>Flash External USB</h3>
+          <p class="muted small">Detected external physical USB drives (internal disks excluded):</p>
+          <div id="usb-list" class="muted small">Checking external drives…</div>
+          <div class="row-between">
+            <button id="refresh-usb" class="ghost small" type="button">Refresh USB</button>
+            <button id="copy-flash-cmd" class="ghost small" type="button">Copy flash command</button>
+          </div>
+          <pre id="flash-cmd-preview" class="console tiny-console"></pre>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row-between">
+          <h3>Live Build Console</h3>
+          <span id="job-status" class="pill">Idle</span>
+        </div>
+        <pre id="job-console" class="console">Ready. Assemble your bundle on Step 4, then run Build Clean Base ISO or Personalize Private ISO.</pre>
+      </div>
+
+      <div class="nav-row">
+        <button class="ghost next-btn" data-next="4" type="button">← Back to Review</button>
+        <span></span>
+      </div>
+    </section>
+  </div>
+</body>
+</html>

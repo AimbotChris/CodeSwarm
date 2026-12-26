@@ -1,6 +1,6 @@
 # Automatic private desktop (current management overlay)
 
-Open **Home → Private desktop setup** (also available from Connect Tailscale).
+Open **Home → Settings → Remote access → Private desktop setup** (also available from Connect Tailscale).
 Choose a web password of at least 12 characters and approve the system prompt.
 Then connect Tailscale. Setup can be done in either order. The URL appears in the
 setup window when Tailscale supplies a hostname and the private services start.
@@ -93,3 +93,9 @@ The console is loopback-only and read-only. Ctrl+C stops its manual launch; Home
 On the dedicated worker, deliberately remove its desktop Serve route and, if T3 was paired, `tailscale serve --https=8443 off`. Remove `/etc/codex-remote/enabled`, stop owner services `code-swarm-vnc code-swarm-status code-swarm-t3`, and disable/stop `code-swarm-greeter-vnc code-swarm-status-broker codex-websockify nginx`. Revoke Tailscale enrollment if desired. Preserve unrelated routes/services. This app provides no remote shell, reboot, update-install or permission-grant button.
 
 Virtual tests proved password gates, existing-display VNC, pre-login readiness, noVNC delivery and WebSocket upgrade. Real tailnet HTTPS end-to-end enrollment and physical headless/cold-boot reliability require owner setup and actual hardware testing. Multiple graphical seats/users are not supported; the greeter mode targets LightDM display :0.
+
+First login offers Tailscale connection and private desktop approval before tool
+sign-in. Copy the desktop link from Home or Private desktop setup, open it on your
+main computer while connected to Tailscale, then use **Paste text → Type into field**
+for passwords. Continue checks local service state, not a successful remote login.
+Skip either step to work locally; no sharing is enabled by skipping.
