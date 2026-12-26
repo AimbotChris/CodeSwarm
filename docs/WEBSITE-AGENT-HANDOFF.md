@@ -5,6 +5,12 @@ Before writing copy, read this file and `README.md`, `docs/STATUS.md`,
 `docs/WORKFLOWS.md`, `product/REMOTE-ACCESS.md`, `docs/COMPUTER-NAMES.md`, and
 `docs/UPDATES.md` in https://github.com/AimbotChris/CodeSwarm.
 
+## Shared identity
+
+Read [DESIGN.md](../DESIGN.md) for the shared identity and current product
+vocabulary. Coordinate changes to the site palette, bee or wordmark with the
+app spec. Use synthetic data for all product captures.
+
 ## Assignment for the website agent
 
 Update the CodeSwarm website to explain the current product, prioritizing T3 Code

@@ -1,29 +1,33 @@
 /* CodeSwarm login and native GTK controls. No external theme engine. */
-@define-color theme_bg_color #101010;
-@define-color theme_fg_color #eeeeee;
-@define-color theme_base_color #1e1e1e;
-@define-color theme_text_color #eeeeee;
-@define-color theme_selected_bg_color #3b4e73;
-@define-color theme_selected_fg_color #ffffff;
+@define-color theme_bg_color #202326;
+@define-color theme_fg_color #f3f1e9;
+@define-color theme_base_color #282c2f;
+@define-color theme_text_color #f3f1e9;
+@define-color theme_selected_bg_color #f7b52c;
+@define-color theme_selected_fg_color #191d1e;
 * { font-family: "DejaVu Sans"; font-size: 11pt; }
-window, dialog, .background, box, grid, viewport, scrolledwindow { background-color: #101010; color: #eeeeee; }
-label { color: #eeeeee; }
-button, entry, combobox > box > button.combo, spinbutton { background-image: none; background-color: #1e1e1e; color: #eeeeee; border: 1px solid #414141; border-radius: 4px; padding: 6px 12px; }
+window, dialog, .background, box, grid, viewport, scrolledwindow { background-color: #202326; color: #f3f1e9; }
+label { color: inherit; }
+button, entry, combobox > box > button.combo, spinbutton { background-image: none; background-color: #282c2f; color: #f3f1e9; border: 1px solid #828580; border-radius: 4px; padding: 6px 12px; }
 dialog button, #login_window button, #login_window entry { padding: 10px 14px; }
 toolbar button, headerbar button, .titlebutton, combobox button { padding: 4px 8px; }
-button:hover, menuitem:hover { background-color: #303030; }
-button:active { background-color: #404040; }
-button:focus, entry:focus, combobox:focus { border-color: #9bbcff; }
-menu, popover { background-color: #181818; color: #eeeeee; border: 1px solid #414141; padding: 4px; }
-menuitem { padding: 6px 12px; color: #eeeeee; }
-treeview.view, textview text, list { background-color: #161616; color: #eeeeee; }
-treeview.view:selected, list row:selected { background-color: #3b4e73; color: #ffffff; }
-notebook header { background-color: #161616; border-bottom: 1px solid #414141; }
-notebook tab { background-color: #1e1e1e; color: #b5b5b5; padding: 6px 12px; }
-notebook tab:checked { background-color: #101010; color: #eeeeee; border-bottom: 2px solid #9bbcff; }
-headerbar { background-image: none; background-color: #181818; color: #eeeeee; border-bottom: 1px solid #414141; }
-scrollbar trough { background-color: #101010; }
-scrollbar slider { background-color: #414141; min-width: 8px; min-height: 8px; border-radius: 4px; }
-checkbutton, radiobutton { color: #eeeeee; padding: 4px; }
-*:disabled { color: #858585; }
-selection { background-color: #3b4e73; color: #ffffff; }
+button.suggested-action { background-color: #f7b52c; color: #191d1e; }
+button.suggested-action:hover { background-color: #ffc956; }
+button.suggested-action:active { background-color: #dfa020; }
+button.suggested-action:focus { border-color: #191d1e; }
+button:hover, menuitem:hover { background-color: #35393b; }
+button:active { background-color: #414547; }
+button:focus, entry:focus, combobox:focus { border-color: #f7b52c; }
+menu, popover { background-color: #282c2f; color: #f3f1e9; border: 1px solid #828580; padding: 4px; }
+menuitem { padding: 6px 12px; color: #f3f1e9; }
+treeview.view, textview text, list { background-color: #191d1e; color: #f3f1e9; }
+treeview.view:selected, list row:selected { background-color: #f7b52c; color: #191d1e; }
+notebook header { background-color: #191d1e; border-bottom: 1px solid #828580; }
+notebook tab { background-color: #282c2f; color: #b9b9b2; padding: 6px 12px; }
+notebook tab:checked { background-color: #202326; color: #f3f1e9; border-bottom: 2px solid #f7b52c; }
+headerbar { background-image: none; background-color: #282c2f; color: #f3f1e9; border-bottom: 1px solid #828580; }
+scrollbar trough { background-color: #202326; }
+scrollbar slider { background-color: #828580; min-width: 8px; min-height: 8px; border-radius: 4px; }
+checkbutton, radiobutton { color: #f3f1e9; padding: 4px; }
+*:disabled, button.suggested-action:disabled { color: #b9b9b2; background-color: #383b3b; }
+selection { background-color: #f7b52c; color: #191d1e; }

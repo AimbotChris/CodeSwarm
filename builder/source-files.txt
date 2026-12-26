@@ -1,5 +1,8 @@
 # Explicit public build-input allowlist. Review additions.
 brand/README.md
+brand/ui.css
+brand/lockup.svg
+brand/OFL-Poppins.txt
 brand/code-swarm-mark.png
 brand/code-swarm-mark.svg
 builder/configure-firstboot.py
@@ -23,7 +26,6 @@ fleet/index.html
 fleet/offline-inventory.html
 fleet/server.py
 fleet/static/app.js
-fleet/static/brand.svg
 fleet/static/index.html
 fleet/static/state.js
 fleet/static/style.css

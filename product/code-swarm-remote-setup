@@ -2,7 +2,7 @@
 """Prepare target-only configuration. Never enroll, create credentials or enable services."""
 import argparse,os,pathlib,pwd,re
 p=argparse.ArgumentParser(description=__doc__);p.add_argument('--user',required=True);p.add_argument('--access-model',choices=['session','greeter'],required=True,help='session: access after local login; greeter: privileged authenticated remote login screen');args=p.parse_args()
-if os.geteuid()!=0: raise SystemExit('Run with sudo on the installed Code Swarm worker.')
+if os.geteuid()!=0: raise SystemExit('Run with sudo on the installed CodeSwarm worker.')
 release=pathlib.Path('/etc/os-release').read_text()
 if 'ID=debian' not in release or 'VERSION_ID="13"' not in release: raise SystemExit('This helper is only for the installed Debian 13 worker.')
 if not re.fullmatch('[a-z_][a-z0-9_-]{0,31}',args.user): raise SystemExit('Invalid local account name.')

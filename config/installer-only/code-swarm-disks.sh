@@ -60,7 +60,7 @@ done
 cat > /tmp/code-swarm-disks.templates <<'TEMPLATE'
 Template: code-swarm/disks
 Type: note
-Description: Code Swarm OS — choose your installation disk carefully
+Description: CodeSwarm OS — choose your installation disk carefully
  Available target disks: ${DISKS}
  .
  The detected installation medium is excluded from automatic disk discovery.

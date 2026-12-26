@@ -20,6 +20,8 @@ Run the same source tests as CI:
 /usr/bin/python3 -m unittest discover -s tests -v
 node tests/test_fleet.js
 node tests/test_fleet_ui.js
+node tests/test_studio.js
+node tests/test_desktop.mjs
 python3 builder/audit-source.py
 git diff --check
 ```
@@ -112,3 +114,36 @@ still runs only inside the dedicated builder VM.
 See [native T3 smoke and synthetic Workers preview](HANDOFF.md) and
 [disposable APT rehearsal](CHANNEL-LAB.md). The latter is deliberately outside
 unit discovery and must only run inside a fresh, snapshotted lab VM.
+
+## UI review
+
+Read [DESIGN.md](../DESIGN.md) before changing any owned interface. Start with
+[shared web controls](../brand/ui.css) or [the native theme](../product/codeswarm_ui.py).
+Local styles describe layout. Put shared controls, state colors and type rules in
+the common source. Keep the design panel examples in `.impeccable/design.json`
+aligned. If a new image asset is needed, update the source allowlist, static
+handlers and management package. Preserve same-origin policies and the authenticated
+desktop path. No special build step is needed.
+
+1. Run `python3 -m unittest discover -s tests -p test_design.py -v` and all four
+   Node suites. The design tests run in ordinary CI discovery. They check the
+   palette, contrast, shared assets served on loopback, package staging, local
+   color overrides, brand references and Agent Mode disclosures.
+2. Inspect Studio, Settings and Workers together at the same zoom using
+   synthetic data. Use `python3 tests/preview_fleet.py` for Workers. It uses
+   port 8766, also the default Settings port, so stop one before starting
+   the other. For browser captures of Studio and Settings intercept
+   `/api/inspect` and `/settings/api/state` (or `/api/state` locally) with
+   synthetic fixtures before navigation. Block write requests. Never capture
+   real host defaults, SSH keys, tokens, private URLs or provider data.
+3. Check 1160, 768, 390 and 320 CSS pixels, 200% zoom and keyboard alone.
+   Compare the same header, buttons, labels and fields. Check long names,
+   wrap, focus, current step, tabs, selection, disabled and loading controls,
+   unsupported processor, empty search, stale reports and errors. Check that
+   passwordless sudo is visible before opting in. Never trigger a real build,
+   enrollment, disk write or admin action for visual review.
+4. For native changes run the Xvfb smoke check above. Inspect Home, setup,
+   Settings and Help at 860 × 690 and 700 × 620. Verify keyboard traversal,
+   focus reveal, copy and resume. Review generated branding separately.
+   List the screens and states tested in the PR, plus any unverified native,
+   boot, authentication or hardware behavior. Keep captures out of Git.

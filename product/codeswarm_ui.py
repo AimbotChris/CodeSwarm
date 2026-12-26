@@ -1,11 +1,19 @@
 """Small native dark theme shared by CodeSwarm desktop tools (no dependencies)."""
 from tkinter import ttk
 
-BG = '#101010'
-SURFACE = '#1e1e1e'
-TEXT = '#eeeeee'
-MUTED = '#b5b5b5'
-BORDER = '#414141'
+BG = '#202326'
+SURFACE = '#282c2f'
+TEXT = '#f3f1e9'
+MUTED = '#b9b9b2'
+BORDER = '#828580'
+AMBER = '#f7b52c'
+ON_AMBER = '#191d1e'
+SELECTED = '#413521'
+HOVER = '#35393b'
+PRESSED = '#414547'
+DISABLED = '#383b3b'
+AMBER_HOVER = '#ffc956'
+AMBER_PRESSED = '#dfa020'
 
 
 def apply_theme(root):
@@ -14,8 +22,8 @@ def apply_theme(root):
     root.option_add('*Background', BG)
     root.option_add('*Foreground', TEXT)
     root.option_add('*insertBackground', TEXT)
-    root.option_add('*selectBackground', '#3b4e73')
-    root.option_add('*selectForeground', '#ffffff')
+    root.option_add('*selectBackground', AMBER)
+    root.option_add('*selectForeground', ON_AMBER)
     style = ttk.Style(root)
     style.theme_use('clam')
     style.configure('.', background=BG, foreground=TEXT, font=('DejaVu Sans', 11))
@@ -24,25 +32,31 @@ def apply_theme(root):
     style.configure('Muted.TLabel', foreground=MUTED)
     style.configure('Title.TLabel', font=('DejaVu Sans', 24, 'bold'))
     style.configure('TButton', background=SURFACE, foreground=TEXT, bordercolor=BORDER,
-                    padding=(18, 13), relief='flat', focusthickness=2, focuscolor='#9bbcff')
-    style.map('TButton', background=[('disabled', '#191919'), ('pressed', '#404040'), ('active', '#303030')],
-              foreground=[('disabled', '#858585')], bordercolor=[('focus', '#9bbcff')])
-    style.configure('Primary.TButton', background=TEXT, foreground=BG)
-    style.map('Primary.TButton', background=[('disabled', '#555555'), ('pressed', '#bbbbbb'), ('active', '#ffffff')],
-              foreground=[('disabled', '#cccccc'), ('!disabled', BG)])
-    style.configure('TEntry', fieldbackground=SURFACE, foreground=TEXT, insertcolor=TEXT, padding=10, bordercolor=BORDER)
-    style.map('TEntry', fieldbackground=[('readonly', SURFACE), ('disabled', '#191919')], foreground=[('readonly', TEXT)])
-    style.configure('TCombobox', fieldbackground=SURFACE, background=SURFACE, foreground=TEXT, padding=8)
-    style.map('TCombobox', fieldbackground=[('readonly', SURFACE)], foreground=[('readonly', TEXT)])
+                    padding=(18, 13), relief='flat', focusthickness=2, focuscolor=AMBER)
+    style.map('TButton', background=[('disabled', DISABLED), ('pressed', PRESSED), ('active', HOVER)],
+              foreground=[('disabled', MUTED)], bordercolor=[('focus', AMBER)])
+    style.configure('Primary.TButton', background=AMBER, foreground=ON_AMBER, focuscolor=ON_AMBER,
+                    font=('DejaVu Sans', 11, 'bold'))
+    style.map('Primary.TButton', background=[('disabled', DISABLED), ('pressed', AMBER_PRESSED), ('active', AMBER_HOVER)],
+              foreground=[('disabled', MUTED), ('!disabled', ON_AMBER)])
+    style.configure('Selected.TButton', background=SELECTED, foreground=AMBER, bordercolor=AMBER)
+    style.configure('TEntry', fieldbackground=ON_AMBER, foreground=TEXT, insertcolor=TEXT, padding=10,
+                    selectbackground=AMBER, selectforeground=ON_AMBER, bordercolor=BORDER)
+    style.map('TEntry', fieldbackground=[('readonly', SURFACE), ('disabled', DISABLED)],
+              foreground=[('readonly', TEXT)], bordercolor=[('focus', AMBER)])
+    style.configure('TCombobox', fieldbackground=ON_AMBER, background=SURFACE, foreground=TEXT, padding=8)
+    style.map('TCombobox', fieldbackground=[('readonly', SURFACE)], foreground=[('readonly', TEXT)],
+              bordercolor=[('focus', AMBER)])
     style.configure('TNotebook', background=BG, borderwidth=0)
     style.configure('TNotebook.Tab', padding=(18, 10), background=SURFACE)
-    style.map('TNotebook.Tab', background=[('selected', BG)], foreground=[('selected', TEXT)])
+    style.map('TNotebook.Tab', background=[('selected', SELECTED)], foreground=[('selected', AMBER)])
     style.configure('Vertical.TScrollbar', background=BORDER, troughcolor=BG,
                     bordercolor=BG, lightcolor=BORDER, darkcolor=BORDER, arrowcolor=TEXT)
-    style.map('Vertical.TScrollbar', background=[('active', '#555555'), ('pressed', '#666666')])
+    style.map('Vertical.TScrollbar', background=[('active', MUTED), ('pressed', AMBER)])
     style.configure('TSeparator', background=BORDER)
-    style.configure('TRadiobutton', padding=6)
-    style.configure('TCheckbutton', padding=6)
+    for control in ('TRadiobutton', 'TCheckbutton'):
+        style.configure(control, padding=6, focuscolor=AMBER, indicatorforeground=ON_AMBER)
+        style.map(control, background=[('active', HOVER)], indicatorbackground=[('selected', AMBER)])
     return style
 
 

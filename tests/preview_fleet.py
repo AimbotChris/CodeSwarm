@@ -9,7 +9,7 @@ server = runpy.run_path(str(Path(__file__).resolve().parents[1]/'fleet/server.py
 
 
 class Demo:
-    def snapshot(self):
+    def snapshot(self, force=False):
         now = time.time()
         devices = []
         for label, desktop, t3, hold in [
@@ -19,12 +19,14 @@ class Demo:
             host = label.lower() + '.example.ts.net'
             peer = dict(HostName=label+' · Demo', DNSName=host, Online=True, OS='Linux')
             config = {host: dict(status_url=f'https://{host}/code-swarm-status',
-                                 desktop_url=f'https://{host}/vnc.html', maintenance=hold)}
-            report = dict(schema=1, observed_at=now, desktop=desktop, t3=t3,
+                                 desktop_url=f'https://{host}/desktop/desktop.html', maintenance=hold)}
+            report = dict(schema=1, same_session_vnc=True, observed_at=now, desktop=desktop, t3=t3,
                           updates='approval required; installation disabled',
                           resources=dict(memory_available_mib=6104, memory_total_mib=8192,
                                          disk_free_gib=83, disk_total_gib=128))
-            def probe(*args):
+            def probe(url, method='GET'):
+                if method == 'HEAD':
+                    return 401, b''
                 return 200, json.dumps(report).encode()
             devices.append(server['peer_row'](peer, config, probe, now))
         return dict(observed_at=now, devices=devices)

@@ -12,11 +12,11 @@ python3 builder/onboard.py
 
 This opens a 5-step local web studio at `http://127.0.0.1:8767` (loopback-only,
 CSRF-protected, zero external dependencies):
-1. **Box & Identity** asks for the destination processor separately from your build computer. Enter the destination’s optional RAM and disk capacity to include them in the local recipe. Confirm your account, timezone, Git identity and SSH public keys.
-2. **Tools & Mode:** pick tools, startup choice, **Agent Mode** (no sleep, performance CPU, panic reboot, linger, WAN firewall, Debian security-only updates, passwordless `sudo`), optional **Unattended Single-Disk Install** (`SINGLE-DISK-ERASE`, fails closed if `!= 1` non-USB internal disk), and first-boot **Settings & Private Desktop** web password.
-3. **Networks & Sign-Ins:** optional per-box Wi-Fi, Tailscale auth/OAuth key, Claude `setup-token`/API key, Codex API key or throwaway device-auth mint, OpenCode JSON, and per-box GitHub SSH keypair (+ optional `gh ssh-key add` and PAT).
-4. **Review ONE Plan & Assemble:** reviews every item by source (never displaying secrets), packs `code-swarm-enrollment.tar` (`0600`) + `recipe.json` + `REVOKE.md` into a mode-`0700` folder outside the repo.
-5. **Build & Flash:** runs clean ISO build once, personalizes in ~2 seconds via ISO-root `xorriso`, and lists external physical USB drives for safe `flash-usb`.
+1. **Computer** asks for the target processor separately from your build computer. Enter the target computer’s optional RAM and disk capacity to include them in the local recipe. Confirm your account, timezone, Git identity and SSH public keys.
+2. In **Tools & Agent Mode**, pick tools, startup choice, **Agent Mode** (no sleep, performance CPU, panic reboot, linger, WAN firewall, Debian security-only updates, passwordless `sudo`), optional **Unattended single-disk install** (`SINGLE-DISK-ERASE`, fails closed if `!= 1` non-USB internal disk), and first-boot **Settings and private desktop password**.
+3. **Network & sign-ins** offers optional Wi-Fi, Tailscale auth/OAuth key, Claude `setup-token`/API key, Codex API key or throwaway device-auth mint, OpenCode JSON, and per-box GitHub SSH keypair (+ optional `gh ssh-key add` and PAT).
+4. **Review & bundle** shows every item by source without displaying secrets and packs `code-swarm-enrollment.tar` (`0600`) + `recipe.json` + `REVOKE.md` into a mode-`0700` folder outside the repo.
+5. **Build & flash** builds a clean ISO, personalizes it via ISO-root `xorriso`, and lists external physical USB drives for safe `flash-usb`.
 
 ## Ask only what you need (agent-guided CLI flow)
 

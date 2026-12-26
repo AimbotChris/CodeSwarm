@@ -1,9 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 200" role="img" aria-label="Code Swarm OS bee — dark background">
- <g fill="none" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M65 48 20 88 65 128M175 48 220 88 175 128" stroke="#f4a20b" stroke-width="26"/>
-  <path d="M105 38c-1-12-12-20-23-30m53 30c1-12 12-20 23-30" stroke="#eeeeee" stroke-width="10"/>
- </g>
- <path d="M80 91c4-25 18-39 40-39s36 14 40 39Z" fill="#eeeeee"/>
- <path d="M77 103h86v21H77Z" fill="#f4a20b"/>
- <path d="M81 136h78c-3 11-7 17-13 22H94c-6-5-10-11-13-22Zm21 33h36l-12 19q-6 8-12 0Z" fill="#eeeeee"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 200" role="img" aria-label="CodeSwarm code-bracket bee"><g fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="m63 53-41 35 41 35m114-70 41 35-41 35" stroke="#F7B52C" stroke-width="21"/><path d="M105 38c-1-12-12-20-23-30m53 30c1-12 12-20 23-30" stroke="#F3F1E9" stroke-width="9"/></g><path d="M82 89c4-24 17-37 38-37s34 13 38 37Z" fill="#F3F1E9"/><path d="M79 102h82v22H79Z" fill="#F7B52C"/><path d="M83 137h74c-3 10-7 17-13 21H96c-6-4-10-11-13-21Zm21 33h32l-10 17q-6 9-12 0Z" fill="#F3F1E9"/></svg>

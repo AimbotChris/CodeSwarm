@@ -1,4 +1,4 @@
-# Code Swarm OS Workers
+# CodeSwarm OS Workers
 
 From the repository root, run `python3 fleet/server.py`, then open `http://127.0.0.1:8765`. Python standard library only; no npm packages, API keys, credentials or cloud service. The local computer must already be connected to Tailscale. Stop with Ctrl+C. On the installed OS, Home's **Open Workers management** button starts the same loopback-only service.
 

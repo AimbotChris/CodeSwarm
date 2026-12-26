@@ -1,174 +1,231 @@
 ---
-name: Code Swarm OS native desktop
-description: Minimal native Debian Tk desktop with large clear controls.
+name: CodeSwarm
+description: Shared interface rules for CodeSwarm web tools, native desktop and system screens.
 colors:
-  canvas: "#101010"
-  surface: "#1e1e1e"
-  text: "#eeeeee"
-  muted: "#b5b5b5"
-  border: "#414141"
-  focus: "#9bbcff"
-  selection: "#3b4e73"
-  white: "#ffffff"
-  disabled-surface: "#191919"
-  pressed-surface: "#404040"
-  hover-surface: "#303030"
-  disabled-text: "#858585"
-  primary-disabled: "#555555"
-  primary-pressed: "#bbbbbb"
-  primary-disabled-text: "#cccccc"
-  scrollbar-pressed: "#666666"
+  ground: "#202326"
+  ink: "#f3f1e9"
+  muted: "#b9b9b2"
+  rule: "#383b3b"
+  amber: "#f7b52c"
+  on-amber: "#191d1e"
+  surface: "#282c2f"
+  hover: "#35393b"
+  pressed: "#414547"
+  edge: "#828580"
+  selected: "#413521"
+  amber-hover: "#ffc956"
+  amber-pressed: "#dfa020"
+  ok: "#95dcb2"
+  warn: "#ffd483"
+  danger: "#ffaaa1"
 typography:
   heading:
-    fontFamily: "DejaVu Sans"
-    fontSize: "20pt"
+    fontFamily: "Poppins, Avenir Next, system-ui, DejaVu Sans, sans-serif"
+    fontSize: "clamp(1.75rem, 3.5vw, 2.25rem)"
     fontWeight: 700
-  workflow-heading:
-    fontFamily: "DejaVu Sans"
-    fontSize: "18pt"
+    letterSpacing: "-0.035em"
+    lineHeight: 1.25
+  section:
+    fontFamily: "Poppins, Avenir Next, system-ui, DejaVu Sans, sans-serif"
+    fontSize: "1.25rem"
     fontWeight: 700
-  brand:
-    fontFamily: "DejaVu Sans"
-    fontSize: "16pt"
-    fontWeight: 700
+    letterSpacing: "-0.025em"
   body:
-    fontFamily: "DejaVu Sans"
-    fontSize: "11pt"
+    fontFamily: "Poppins, Avenir Next, system-ui, DejaVu Sans, sans-serif"
+    fontSize: "1rem"
+    fontWeight: 400
+    lineHeight: 1.5
+  surface-name:
+    fontFamily: "Poppins, Avenir Next, system-ui, DejaVu Sans, sans-serif"
+    fontSize: "1.125rem"
+    fontWeight: 700
+  count:
+    fontFamily: "Poppins, Avenir Next, system-ui, DejaVu Sans, sans-serif"
+    fontSize: "1.75rem"
+    fontWeight: 700
+  control:
+    fontFamily: "Poppins, Avenir Next, system-ui, DejaVu Sans, sans-serif"
+    fontSize: "0.9375rem"
+    fontWeight: 700
+  helper:
+    fontFamily: "Poppins, Avenir Next, system-ui, DejaVu Sans, sans-serif"
+    fontSize: "0.875rem"
+    fontWeight: 400
+  status:
+    fontFamily: "Poppins, Avenir Next, system-ui, DejaVu Sans, sans-serif"
+    fontSize: "0.8125rem"
     fontWeight: 400
   mono:
-    fontFamily: "DejaVu Sans Mono"
+    fontFamily: "ui-monospace, DejaVu Sans Mono, monospace"
+    fontSize: "0.875rem"
+    fontWeight: 400
+  native-body:
+    fontFamily: "DejaVu Sans"
     fontSize: "11pt"
     fontWeight: 400
+rounded:
+  control: "8px"
+  panel: "12px"
 spacing:
-  control-gap: "10px"
-  inline-gap: "12px"
-  button-inline: "18px"
-  shell: "20px"
-  tool-shell: "24px"
+  actions: "8px"
+  row: "12px"
+  group: "16px"
+  section: "24px"
 components:
   button-primary:
-    backgroundColor: "{colors.text}"
-    textColor: "{colors.canvas}"
-    typography: "{typography.body}"
-    padding: "13px 18px"
+    backgroundColor: "{colors.amber}"
+    textColor: "{colors.on-amber}"
+    padding: "10px 16px"
+    rounded: "{rounded.control}"
   button-secondary:
     backgroundColor: "{colors.surface}"
-    textColor: "{colors.text}"
-    typography: "{typography.body}"
-    padding: "13px 18px"
+    textColor: "{colors.ink}"
+    padding: "10px 16px"
+    rounded: "{rounded.control}"
+  navigation-selected:
+    backgroundColor: "{colors.selected}"
+    textColor: "{colors.amber}"
+    rounded: "{rounded.control}"
   entry:
-    backgroundColor: "{colors.surface}"
-    textColor: "{colors.text}"
-    typography: "{typography.body}"
-    padding: "10px"
-  navigation-button:
-    backgroundColor: "{colors.surface}"
-    textColor: "{colors.text}"
-    typography: "{typography.body}"
-    padding: "13px 18px"
-  status-row:
-    backgroundColor: "{colors.canvas}"
-    textColor: "{colors.muted}"
-    typography: "{typography.body}"
+    backgroundColor: "{colors.on-amber}"
+    textColor: "{colors.ink}"
+    padding: "10px 12px"
+    rounded: "{rounded.control}"
 ---
-# Design System: Code Swarm OS native desktop
+# CodeSwarm design language
 
 ## Overview
 
-**Creative North Star: "Minimal native desktop"**
+Use this specification for every CodeSwarm-owned interface. The visual reference
+is [codeswarm.website](https://www.codeswarm.website/), reviewed December 25, 2026.
+The website introduces the product. The tools use its identity at working sizes
+so people can name a computer, review a change or recover access quickly.
 
-Code Swarm uses the approved T3 Code dark styling reference within a lightweight native Debian Tk desktop. Large, clear buttons and short instructions make setup and recovery approachable; the existing CodeSwarm mark remains the identity.
+The amber and ivory bracket bee sits directly on charcoal beside **CodeSwarm**.
+Use [the complete lockup](brand/lockup.svg) with alt text “CodeSwarm” on the web.
+Put the surface name after the divider. The task or computer name gets its own
+heading. Reserve **CodeSwarm OS** for the operating system. Preserve Debian
+attribution and third-party names. Never add a logo tile, gradient or glow.
 
-This records current source in `product/codeswarm_ui.py`, `product/code-swarm-home`, and the themed naming, workflow, connection, desktop-sharing and update tools. It does not assert a deployed desktop, a new ISO, real authentication, or hardware qualification. Fleet and browser remote-desktop interfaces are separate surfaces.
-
-**Key Characteristics:**
-- Near-black canvas and dark neutral controls.
-- High-contrast neutral primary actions.
-- Standard native controls with visible keyboard focus.
-- No decorative animation or added web runtime.
+The frontmatter defines the tokens. [Shared CSS](brand/ui.css) implements them
+offline. [Tk](product/codeswarm_ui.py) and [system themes](config/branding/)
+translate the same roles into native controls. This supersedes the November
+desktop color direction and the old Studio, Settings and Workers palettes.
 
 ## Colors
 
-Neutral charcoal surfaces and light text follow the approved T3 reference without importing its application framework.
+The first five colors come directly from the site. Use ground for the window,
+ink for headings and labels, muted for supporting text, rule for quiet separators
+and amber for the next action, links, selection and keyboard focus. The site's
+dark button text is on-amber. The remaining colors support app states.
 
-### Primary
+| State | Treatment | Required signal |
+| --- | --- | --- |
+| Primary | Amber fill with on-amber text, then amber-hover and amber-pressed | Specific verb and object |
+| Secondary | Surface with ink text and edge border, then hover and pressed | Back, refresh, copy or alternate action |
+| Selected | Selected fill with amber text or outline | Native check, current step or selected tab |
+| Keyboard focus | 3px amber outline with 3px gap on the web, contrasting native focus on Tk | Visible even on a selected or primary control |
+| Disabled | Rule fill and muted label | Native disabled state and a nearby prerequisite |
+| Confirmed | OK green | Say what was observed |
+| Unknown or stale | Muted text, warn for a blocker | Name the missing observation or recovery step |
+| Error or destructive action | Danger text, matching border on alerts | Name the failure or consequence in words |
 
-The `text`/`canvas` pairing makes the primary button a light, high-contrast action. `white`, `primary-pressed`, `primary-disabled` and `primary-disabled-text` describe its native active, pressed and disabled states.
-
-### Neutral
-
-`canvas` is the window and frame background; `surface` is the control and entry background. `text` carries normal labels and `muted` carries supporting instructions and state descriptions. `border` separates controls. Secondary controls use `hover-surface`, `pressed-surface`, `disabled-surface` and `disabled-text` for their states.
-
-The blue `focus` accent identifies keyboard focus; `selection` and `white` support selected text. Blue is an interaction cue rather than the primary action fill. Values are normative in the frontmatter and originate in `product/codeswarm_ui.py`.
+Keep body and placeholder contrast at least 4.5:1 and interactive boundaries
+and focus at least 3:1 against adjacent surfaces. Keep text selection legible.
+Color alone never conveys a state.
 
 ## Typography
 
-DejaVu Sans is the native face. Tk positive font sizes are points, not CSS pixels. The body and controls use the `body` role; Home and most tool headings use `heading`; the workflow chooser uses `workflow-heading`; the header uses `brand`. Connection-link text uses DejaVu Sans Mono. Line height and letter spacing are native toolkit defaults, with no authored scale.
+The wordmark carries the site's Poppins Bold outlines even offline. Web text
+prefers locally installed Poppins and falls back through the shared stack.
+Use 15px labels and buttons, 14px helper text and 13px compact status text.
+Use tabular numbers for comparable values. Reserve monospace for commands,
+paths, keys, logs and literal input. Avoid all-caps instructions.
 
-The theme also declares a 24-point bold `Title.TLabel`, but the sampled tool headings use explicit fonts. That unused declaration is not promoted into a reusable display role here.
+Tk uses DejaVu Sans in points, with 20pt bold headings, 18pt in the workflow
+chooser, 16pt branding and 11pt body. Use DejaVu Sans Mono for literal links.
+Keep default native line metrics, character coverage and text scaling.
 
 ## Layout
 
-Home opens at 860 × 690 pixels with a minimum 700 × 620. Its shell uses `shell` padding, a persistent brand/navigation header, scrollable content and a footer containing Debian attribution and logout. Home actions fill the content width with `control-gap` vertical separation; supporting paragraphs wrap. Status rows use plain labels, not dashboard cards or metrics.
-
-Related tools generally use `tool-shell` padding; the connection tool uses 22 pixels and a shared scroll frame. Home and the connection scroll frame reveal keyboard-focused controls and support vertical wheel scrolling. These are window layouts, not web breakpoints. Other tool geometry is independently set by each script; this record does not promise all windows are responsive.
+- Web pages share a centered shell up to 1120px wide with 16–40px side gutters.
+  Keep the 180px lockup and page actions in the masthead. At 600px and below
+  use the 148px lockup, wrap controls and keep the same reading order.
+- **Studio** keeps five numbered steps, the build computer summary and a separate
+  target computer. Collapse the three build columns at 960px and the tool and
+  form grids at 760px. Preserve the processor gate and explicit disk confirmations.
+- **Settings** keeps the computer name visible above five tabs. Allow long names,
+  screen details and action groups to wrap. **Workers** keeps read-only counts,
+  filtering, separate worker reports and verified links. Stack counts at 480px.
+  Offline inventory explicitly says status is unmonitored.
+- **Private desktop** uses a compact 132px lockup, connection status and paste
+  controls. Reserve the remaining viewport for the remote session.
+- **Home** opens at 860 × 690 with a 700 × 620 minimum. Keep 20px shell padding,
+  persistent navigation, scrollable content, visible focused controls, Debian
+  credit and logout. Related tools generally use 24px insets. Keep 10px between
+  stacked actions and 18px horizontal by 13px vertical button padding.
 
 ## Elevation & Depth
 
-Flat surfaces use tonal separation and subtle native control borders. There are no authored shadows, gradients, blur layers or animation. Native pressed and active states provide immediate feedback.
+Use one surface tone above the canvas, thin rules between related rows and
+inset fields. Group related tasks in one panel. Reserve dialogs for decisions
+that need an interruption. Use immediate, stable state changes without decorative
+motion, gradients, floating shadows or layout shifts on focus.
 
 ## Shapes
 
-Use the standard ttk `clam` control geometry. Buttons specify flat relief; no custom corner-radius token or pill geometry exists. Toolkit border rendering is platform-dependent and must be reviewed on Debian rather than inferred from browser previews.
+Use the control radius for fields and buttons, the panel radius for grouped
+work and dialogs, and 1px borders. Give web buttons and fields at least 44px
+height. Retain native checkbox, radio, scrollbar and ttk clam geometry. Keep
+large labels clickable with their controls.
 
 ## Components
 
-### Buttons
+**Implementation.** Load `ui.css` before local layout CSS. Use the existing
+`shell`, `masthead`, `brand`, `section-nav`, `card`, `actions`, `primary`,
+`btn`, `banner` and `error` patterns. See [Settings](product/settings/index.html).
+Keep the default button secondary. Give each independent task one clear primary
+action. Use a link for navigation and a button for a command. Label fields
+outside the input. Use live status text for loading, success and failure.
+Preserve visible empty states, recovery instructions and keyboard traversal.
 
-Primary buttons use the high-contrast neutral treatment; secondary actions use the dark surface. Both use 18-pixel horizontal and 13-pixel vertical padding. Secondary hover/pressed and primary hover/pressed colors are captured in the color tokens. Disabled controls have distinct native colors. Buttons specify a two-pixel focus treatment with the `focus` color; the border changes on focus. Keep native keyboard activation.
+**Navigation.** Studio uses buttons with `aria-current="step"`. A previous step
+does not prove its work succeeded. Settings uses linked tab and panel IDs,
+roving focus, Left/Right arrows and Home/End. Home uses real ttk buttons and
+the dark bee PNG, with the selected section distinct from keyboard focus.
 
-### Inputs / Fields
+**Native and boot.** Reuse `apply_theme`, `Primary.TButton`, `Selected.TButton`
+and `scroll_frame`. Preserve wheel and keyboard scrolling, focus reveal,
+read-only link copying and the existing native runtime. Use the dark mark,
+charcoal and ivory on GTK, LightDM, Plymouth and GRUB. Use amber for menu
+selection where available and a high-contrast text fallback for recovery.
+Keep QR codes black on white and all password, disk and recovery prompts legible.
 
-Entries use dark field backgrounds, light text and caret, border separation and 10-pixel padding. Read-only fields retain normal text contrast; disabled fields use `disabled-surface`. Comboboxes use dark fields and eight-pixel padding. Focus behavior beyond the authored theme is provided by Tk; do not document an invented entry glow.
+**Vocabulary.** Use sentence case and short actions. Keep literal commands,
+identifiers, API fields, confirmation strings and upstream tool names exact.
 
-### Navigation
+| Use | Meaning |
+| --- | --- |
+| Computer | The physical or virtual machine the owner names |
+| Build computer / target computer | Where Studio runs / where the installer will run |
+| Worker | A computer viewed in Workers. Unconfigured Tailscale peers remain devices |
+| Agent Mode | Optional unattended operation. Always disclose unrestricted passwordless sudo beside enablement |
+| Private desktop / virtual screen | The existing graphical session / an isolated agent display |
+| Open at login | The same startup choice in Studio and Settings |
 
-Home, Settings and Help are ordinary native buttons in the header, each with a seven-character width. There is no separate authored selected-page highlight. The shared theme declares notebook-tab styles, but the sampled tools do not instantiate a notebook; those declarations are not promoted as a used navigation pattern.
-
-### Containers and status
-
-Frames share the canvas background. Status rows pair a label with muted explanatory text. They are not raised cards.
-
-### Setup guide and private link
-
-Setup presents naming → Wi-Fi/Ethernet → Tailscale → private desktop → tools, one task at a time, with a large tool action and native Back/Continue/Skip/Finish later controls. Continue at the Tailscale and desktop steps requires observed connectivity or a current desktop link respectively; Skip this step remains available for local use. Advancing saves guide progress, not proof of sign-in or a successful remote session. Finish later preserves unfinished progress. Tool autostart is deferred until the guide is completed or its remaining steps skipped; manual tool launch remains available.
-
-The private desktop step displays a read-only link field and a Copy desktop link action. The link appears only with connected Tailscale and a service report less than 90 seconds old containing an accepted private HTTPS address. Supporting copy asks the owner to open and test it from their main computer. A running desktop service does not establish a successful connection. The tools step explains the remote desktop's Paste text → Type into field action for long passwords.
-
-### Scrollbars
-
-Vertical scrollbars share the dark theme: `border` thumb and edge colors, `canvas` trough, and `text` arrows. The active thumb uses `primary-disabled`; the pressed thumb uses `scrollbar-pressed`. These are immediate native state changes, with no animation.
-
-### Identity
-
-Home uses the existing `brand/code-swarm-mark-dark.png`, subsampled by two in Tk, and applies it as the window icon. Keep that asset rather than recreating it with text or a glyph.
-
-`scripts/configure-branding.py` extends the existing mark and dark neutral identity into graphical installer GTK inputs, the CodeSwarm/Debian banner, GRUB, Plymouth and the LightDM greeter. These source assets establish intended continuity, not accepted installed rendering. Fresh ISO boot/install review, Plymouth prompt behavior, installed greeter review and physical hardware qualification remain pending; the native source/Xvfb review does not approve those surfaces.
-
-The sidecar's HTML/CSS examples are isolated visual translations for the design panel, not product components or a proposal to migrate Tk to the web. Native rendering remains authoritative.
+**Trust.** Keep Agent Mode distinct from standalone passwordless sudo and
+unattended disk installation. Preserve opt-in defaults, authentication and
+confirmations. First login proceeds through naming, local networking, Tailscale,
+private desktop and tools. Preserve Skip, Finish later, resume and startup gates.
+Only show a private link from a connected, fresh, accepted report. Keep transport,
+process, sign-in, work and handoff evidence separate. Never infer idle or ready.
 
 ## Do's and Don'ts
 
-### Do:
-- Do reuse `apply_theme` and standard Tk/ttk controls.
-- Do retain the existing mark from `brand/code-swarm-mark-dark.png`.
-- Do keep instructions short and setup skippable and resumable.
-- Do distinguish service state from sign-in, connection verification and active work.
-- Do preserve keyboard traversal and reveal focused controls in scrollable content.
-
-### Don't:
-- Don't add a web framework or browser runtime to the native shell.
-- Don't add decorative animation.
-- Don't replace the existing logo.
-- Don't imply verified authentication or readiness from a running service.
-- Don't treat this source design record as installer, deployment or hardware acceptance.
+- Start from this file and the shared implementation. Extend a role here and
+  across affected renderers in the same change. Keep one source for web styles.
+- Keep services local and assets offline. Never import a theme, font CDN, UI
+  framework or private fixture to make a screen look right.
+- Check the [UI review steps](docs/DEVELOPMENT.md#ui-review) before handing off.
+  State which screens, widths, states and platforms were actually checked.
+  Mock data, Xvfb and generated assets cannot certify installed hardware.

@@ -26,7 +26,7 @@ def run_json(argv):
 
 CONNECTION_MESSAGES = {
     'not-installed': ('Install Tailscale on this computer to see your workers.', 'Ask the owner to install Tailscale from its official website, then connect this computer and refresh.'),
-    'not-running': ('Start Tailscale on this computer to see your workers.', 'Open Tailscale and start its connection. On Code Swarm OS, ask the owner to start the Tailscale service, then refresh.'),
+    'not-running': ('Start Tailscale on this computer to see your workers.', 'Open Tailscale and start its connection. On CodeSwarm OS, ask the owner to start the Tailscale service, then refresh.'),
     'not-logged-in': ('Connect this computer to Tailscale to see your workers.', 'Open Tailscale and sign in to the account or tailnet that contains your workers, then refresh.'),
     'permission-denied': ('This account cannot read Tailscale status.', 'Ask this computer’s administrator to review Tailscale access for your account, then refresh. No permissions have been changed.'),
     'needs-approval': ('This computer is waiting for Tailscale approval.', 'Ask your tailnet administrator to approve this computer, then refresh.'),
@@ -305,7 +305,9 @@ def handler(fleet, port):
         '/app.js': ('text/javascript', (ROOT / 'static' / 'app.js').read_bytes()),
         '/state.js': ('text/javascript', (ROOT / 'static' / 'state.js').read_bytes()),
         '/style.css': ('text/css', (ROOT / 'static' / 'style.css').read_bytes()),
-        '/brand.svg': ('image/svg+xml', (ROOT / 'static' / 'brand.svg').read_bytes()),
+        '/ui.css': ('text/css', (ROOT.parent / 'brand' / 'ui.css').read_bytes()),
+        '/lockup.svg': ('image/svg+xml', (ROOT.parent / 'brand' / 'lockup.svg').read_bytes()),
+        '/code-swarm-mark-dark.svg': ('image/svg+xml', (ROOT.parent / 'brand' / 'code-swarm-mark-dark.svg').read_bytes()),
     }
     class Handler(http.server.BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -337,7 +339,7 @@ if __name__ == '__main__':
     p.add_argument('--port', type=int, default=8765)
     args = p.parse_args()
     server = http.server.ThreadingHTTPServer(('127.0.0.1', args.port), handler(Fleet(args.config), args.port))
-    print('Code Swarm OS Workers: http://127.0.0.1:' + str(args.port), flush=True)
+    print('CodeSwarm OS Workers: http://127.0.0.1:' + str(args.port), flush=True)
     try: server.serve_forever()
     except KeyboardInterrupt: pass
     finally: server.server_close()

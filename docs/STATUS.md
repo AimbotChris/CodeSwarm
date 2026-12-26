@@ -216,3 +216,16 @@ Installer tests use synthetic block inventories and debconf responses. Full ISO
 builds, BIOS/UEFI installations, real-account enrollment and PAM interactions,
 unattended upgrade transactions, Docker and Tailscale coexistence, physical USB
 writes and hardware qualification still require separate acceptance tests.
+
+## Shared interface language — 2026-12-25
+
+[DESIGN.md](../DESIGN.md) supersedes the November color direction. Studio,
+Settings, Workers, offline inventory and Private desktop share local CSS and
+the website lockup. Native tools and boot, installer and login theme sources
+use the same palette. See [UI review](DEVELOPMENT.md#ui-review).
+
+Synthetic Chromium checks covered the web tools at 320–1160 CSS pixels.
+Debian 13 source tests, the four Node suites, the Xvfb Home smoke check,
+installer banner generation and the management package build were exercised
+separately. No new ISO boot, installed greeter, live sign-in, worker deployment,
+remote session or physical hardware qualification is implied.

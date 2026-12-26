@@ -10,7 +10,7 @@ fi
 mkdir -p "$HOME/.local/state/code-swarm"
 systemctl --user import-environment DISPLAY XAUTHORITY DBUS_SESSION_BUS_ADDRESS XDG_CURRENT_DESKTOP
  dbus-update-activation-environment --systemd DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP
-if command -v xsetroot >/dev/null 2>&1; then xsetroot -solid '#101010'; fi
+if command -v xsetroot >/dev/null 2>&1; then xsetroot -solid '#202326'; fi
 openbox &
 wm=$!
 panel=''
@@ -62,7 +62,7 @@ if [ -f "$CODE_SWARM_HOME_READY" ]; then
 else
  echo 'Home did not become visible within 10 seconds. Opening recovery terminal; app auto-start deferred.'
  kill "$panel" 2>/dev/null || true
- xterm -T "Code Swarm OS recovery — Home startup failed" &
+ xterm -T "CodeSwarm OS recovery — Home startup failed" &
  panel=$!
 fi
 wait "$wm"

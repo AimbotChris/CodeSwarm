@@ -8,7 +8,7 @@ def payload(source, destination):
         path = destination / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text); path.chmod(mode)
-    for name in ('code-swarm-mark-dark.svg', 'code-swarm-mark-dark.png'):
+    for name in ('code-swarm-mark-dark.svg', 'code-swarm-mark-dark.png', 'lockup.svg', 'ui.css', 'OFL-Poppins.txt'):
         path = destination / 'usr/share/code-swarm/brand' / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes((source / 'brand' / name).read_bytes())
@@ -110,6 +110,8 @@ WantedBy=default.target
 ''')
     for name in ('desktop.html', 'desktop.css', 'desktop.js', 'keys.mjs'):
         put('usr/share/code-swarm/desktop/' + name, (source / 'product/desktop' / name).read_text())
+    for name in ('ui.css', 'lockup.svg', 'code-swarm-mark-dark.svg'):
+        put('usr/share/code-swarm/desktop/' + name, (source / 'brand' / name).read_text())
     put('usr/share/polkit-1/actions/com.codeswarm.remote.policy', '''<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN" "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
 <policyconfig><action id="com.codeswarm.remote"><description>Configure private desktop sharing</description><message>Approve private desktop sharing for this computer</message><defaults><allow_any>no</allow_any><allow_inactive>no</allow_inactive><allow_active>auth_admin</allow_active></defaults><annotate key="org.freedesktop.policykit.exec.path">/usr/local/libexec/code-swarm-remote-helper</annotate></action></policyconfig>
@@ -138,7 +140,7 @@ WantedBy=timers.target
  absolute_redirect off;
  access_log off;
  error_log stderr warn;
- auth_basic "Code Swarm OS desktop";
+ auth_basic "CodeSwarm OS desktop";
  auth_basic_user_file /etc/codex-remote/web.htpasswd;
  root /usr/share/novnc;
  index desktop.html;
@@ -146,7 +148,7 @@ WantedBy=timers.target
  add_header X-Content-Type-Options nosniff always;
  add_header Cache-Control "no-store" always;
  location = / { return 302 /desktop/desktop.html; }
- location /desktop/ { alias /usr/share/code-swarm/desktop/; types { text/html html; text/css css; text/javascript js mjs; } }
+ location /desktop/ { alias /usr/share/code-swarm/desktop/; types { text/html html; text/css css; text/javascript js mjs; image/svg+xml svg; } }
  location = /settings { return 302 /settings/; }
  location /settings/ {
   if (!-f /etc/codex-remote/enabled) { return 403; }
@@ -199,7 +201,7 @@ Exec=/usr/local/bin/code-swarm-desktop-setup
 Categories=Settings;Network;
 Terminal=false
 ''')
-    for name in ('server.py', 'static/app.js', 'static/state.js', 'static/index.html', 'static/style.css', 'static/brand.svg'):
+    for name in ('server.py', 'index.html', 'offline-inventory.html', 'static/app.js', 'static/state.js', 'static/index.html', 'static/style.css'):
         put('usr/share/code-swarm/fleet/' + name, (source / 'fleet' / name).read_text())
     put('usr/share/code-swarm/COMPUTER-NAMES.md', (source / 'docs/COMPUTER-NAMES.md').read_text())
     put('usr/share/code-swarm/UPDATES.md', (source / 'docs/UPDATES.md').read_text())

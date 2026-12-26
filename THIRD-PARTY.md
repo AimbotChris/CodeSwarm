@@ -44,3 +44,11 @@ ZyDAS. These retain each package's upstream license and Debian copyright files;
 review redistribution terms when distributing an image. CodeSwarm does not bundle
 proprietary Broadcom wl/DKMS drivers or accept external firmware-download license
 prompts. See docs/NETWORKING.md for coverage boundaries.
+
+## CodeSwarm wordmark
+
+The lettering in `brand/lockup.svg` was outlined from Poppins Bold in the
+CodeSwarm website source. Copyright 2020 The Poppins Project Authors
+(https://github.com/itfoundry/Poppins), licensed under the
+[SIL Open Font License 1.1](brand/OFL-Poppins.txt). The application ships the
+wordmark artwork and license notice. It uses locally available fonts for text.

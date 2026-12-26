@@ -23,9 +23,9 @@ def configure(source, root):
     mark = (source / 'brand/code-swarm-mark-dark.svg').read_text()
     mark = mark[mark.index('<svg'):].replace('<svg ', '<svg x="24" y="14" width="68" height="58" ', 1)
     banner = f'''<svg xmlns="http://www.w3.org/2000/svg" width="640" height="88">
-<rect width="640" height="88" fill="#101010"/>{mark}
-<text x="112" y="39" fill="#eeeeee" font-family="DejaVu Sans" font-size="24" font-weight="bold">CodeSwarm OS</text>
-<text x="112" y="65" fill="#b5b5b5" font-family="DejaVu Sans" font-size="14">Set up your coding computer · Built on Debian</text></svg>'''
+<rect width="640" height="88" fill="#202326"/>{mark}
+<text x="112" y="39" fill="#f3f1e9" font-family="DejaVu Sans" font-size="24" font-weight="bold">CodeSwarm OS</text>
+<text x="112" y="65" fill="#b9b9b2" font-family="DejaVu Sans" font-size="14">Set up your coding computer · Built on Debian</text></svg>'''
     banner_svg = put('includes.installer', 'usr/share/graphics/codeswarm-banner.svg', banner)
     graphics = banner_svg.parent
     subprocess.run(['rsvg-convert', str(banner_svg), '-o', str(graphics / 'logo_installer.png')], check=True)
@@ -62,7 +62,7 @@ def configure(source, root):
     copy('includes.chroot', 'usr/share/themes/CodeSwarm/gtk-3.0/gtk.css', 'config/branding/gtk.css')
     put('includes.chroot', 'etc/gtk-3.0/settings.ini', '[Settings]\ngtk-theme-name=CodeSwarm\ngtk-application-prefer-dark-theme=true\ngtk-font-name=DejaVu Sans 11\n')
     put('includes.chroot', 'etc/lightdm/lightdm-gtk-greeter.conf.d/60-code-swarm.conf', '''[greeter]
-background=#101010
+background=#202326
 theme-name=CodeSwarm
 font-name=DejaVu Sans 12
 default-user-image=/usr/share/code-swarm/brand/code-swarm-mark-dark.png
@@ -77,20 +77,20 @@ ImageDir=/usr/share/plymouth/themes/codeswarm
 ScriptFile=/usr/share/plymouth/themes/codeswarm/codeswarm.script
 """)
     copy('includes.chroot', 'usr/share/plymouth/themes/codeswarm/mark.png', 'brand/code-swarm-mark-dark.png')
-    put('includes.chroot', 'usr/share/plymouth/themes/codeswarm/codeswarm.script', """Window.SetBackgroundTopColor(0.063, 0.063, 0.063);
-Window.SetBackgroundBottomColor(0.063, 0.063, 0.063);
+    put('includes.chroot', 'usr/share/plymouth/themes/codeswarm/codeswarm.script', """Window.SetBackgroundTopColor(0.125, 0.137, 0.149);
+Window.SetBackgroundBottomColor(0.125, 0.137, 0.149);
 logo.image = Image("mark.png");
 logo.sprite = Sprite(logo.image);
 logo.sprite.SetX(Window.GetWidth() / 2 - logo.image.GetWidth() / 2);
 logo.sprite.SetY(Window.GetHeight() / 2 - logo.image.GetHeight() / 2 - 40);
-label.image = Image.Text("CodeSwarm OS", 0.93, 0.93, 0.93);
+label.image = Image.Text("CodeSwarm OS", 0.953, 0.945, 0.914);
 label.sprite = Sprite(label.image);
 label.sprite.SetX(Window.GetWidth() / 2 - label.image.GetWidth() / 2);
 label.sprite.SetY(Window.GetHeight() / 2 + 90);
 # Keep recovery, disk-unlock and other prompts visible. Only the bullet count
 # is rendered for passwords; input and authentication remain Plymouth's job.
 fun show_prompt(text) {
-  global.prompt_image = Image.Text(text, 0.93, 0.93, 0.93);
+  global.prompt_image = Image.Text(text, 0.953, 0.945, 0.914);
   global.prompt_sprite = Sprite(global.prompt_image);
   global.prompt_sprite.SetX(Window.GetWidth() / 2 - global.prompt_image.GetWidth() / 2);
   global.prompt_sprite.SetY(Window.GetHeight() * 0.78);

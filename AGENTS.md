@@ -2,7 +2,7 @@
 
 ## Start here
 
-Read `README.md`, `docs/DEVELOPMENT.md`, and `docs/STATUS.md`. This is a Debian image
+Read `README.md`, [DESIGN.md](DESIGN.md), `docs/DEVELOPMENT.md`, and `docs/STATUS.md`. This is a Debian image
 recipe and a small Python/JavaScript desktop/fleet toolset, not an npm application.
 There is no root package.json, dependency install, or development build step.
 
@@ -12,6 +12,18 @@ source tree, then validate/package with `builder/recipe.py` (and `builder/collec
 `builder/personalize.py` for private personalized ISOs). There is no separate builder
 app or mandatory form. Do not assume the suggested checkboxes in `BUILD-MY-ISO.md` are
 confirmed selections.
+
+## Required for every UI change
+
+Read [DESIGN.md](DESIGN.md) before planning, implementing or reviewing any
+CodeSwarm UI, including copy, setup, web tools, Home, installer and boot screens.
+It supersedes older screenshots and desktop style briefs. Reuse `brand/ui.css`
+and `brand/lockup.svg` on the web, `product/codeswarm_ui.py` for Tk and
+`config/branding/` for system screens. Never fork a per-screen theme.
+For a new pattern, update the spec, shared implementation, relevant previews
+and tests together. Keep native usability, truthful status and visible
+passwordless sudo disclosures. Run the [UI review](docs/DEVELOPMENT.md#ui-review)
+and report visual checks and gaps in the handoff.
 
 ## Local setup and checks
 
@@ -25,6 +37,7 @@ so the distro's `apt` module is available.
 node tests/test_fleet.js
 node tests/test_fleet_ui.js
 node tests/test_desktop.mjs
+node tests/test_studio.js
 python3 builder/audit-source.py
 python3 builder/audit-source.py --mode history
 git diff --check

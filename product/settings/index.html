@@ -3,86 +3,89 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Settings — CodeSwarm OS</title>
+  <title>CodeSwarm Settings</title>
+  <link rel="icon" href="code-swarm-mark-dark.svg">
+  <link rel="stylesheet" href="ui.css">
   <link rel="stylesheet" href="style.css">
   <script defer src="app.js"></script>
 </head>
 <body>
-  <main>
-    <header>
-      <div>
-        <h1 id="box-title">CodeSwarm Settings</h1>
-        <p id="box-subtitle" class="muted">Loading computer state…</p>
-      </div>
-      <div class="header-actions">
-        <a class="btn" href="/desktop/desktop.html">Private Desktop</a>
+  <a class="skip" href="#sections">Skip to settings</a>
+  <main class="shell">
+    <header class="masthead">
+      <div class="brand"><img src="lockup.svg" alt="CodeSwarm"><span>Settings</span></div>
+      <div class="actions">
+        <a class="btn" href="/desktop/desktop.html">Private desktop</a>
         <button id="refresh" type="button">Refresh</button>
       </div>
     </header>
+    <h1 id="box-title">This computer</h1>
+    <p id="box-subtitle" class="muted">Loading computer state…</p>
 
-    <nav class="tabs" role="tablist" aria-label="Settings sections">
-      <button role="tab" data-tab="overview" aria-selected="true">Overview</button>
-      <button role="tab" data-tab="tools" aria-selected="false">Tools &amp; Sign-in</button>
-      <button role="tab" data-tab="screens" aria-selected="false">Screens &amp; Agent Mode</button>
-      <button role="tab" data-tab="network" aria-selected="false">Network &amp; SSH</button>
-      <button role="tab" data-tab="updates" aria-selected="false">Updates &amp; History</button>
+    <nav id="sections" class="section-nav tabs" role="tablist" aria-label="Settings sections">
+      <button role="tab" id="nav-overview" aria-controls="tab-overview" data-tab="overview" aria-selected="true">Overview</button>
+      <button role="tab" id="nav-tools" aria-controls="tab-tools" data-tab="tools" aria-selected="false">Tools &amp; sign-in</button>
+      <button role="tab" id="nav-screens" aria-controls="tab-screens" data-tab="screens" aria-selected="false">Screens &amp; Agent Mode</button>
+      <button role="tab" id="nav-network" aria-controls="tab-network" data-tab="network" aria-selected="false">Network &amp; SSH</button>
+      <button role="tab" id="nav-updates" aria-controls="tab-updates" data-tab="updates" aria-selected="false">Updates &amp; history</button>
     </nav>
 
     <p id="banner" class="banner" role="status" aria-live="polite" hidden></p>
 
-    <section id="tab-overview" class="panel">
+    <section role="tabpanel" aria-labelledby="nav-overview" id="tab-overview" class="panel">
       <div id="t3-pair-box" class="card" hidden>
-        <h2>T3 Code Pairing Ready</h2>
+        <h2>T3 Code pairing ready</h2>
         <p class="muted">Temporary one-time link minted after boot. Treat it like a password.</p>
         <code id="t3-pair-url" class="mono"></code>
         <p id="t3-pair-ttl" class="muted"></p>
       </div>
       <div class="card">
         <div class="row-between">
-          <h2>Health Diagnostics</h2>
+          <h2>Health checks</h2>
           <button id="copy-share" type="button">Copy redacted report</button>
         </div>
         <div id="doctor-list"></div>
       </div>
       <div class="card">
-        <h2>Baked Enrollment Status</h2>
+        <h2>Enrollment status</h2>
         <div id="enrollment-list" class="muted">No baked enrollment bundle recorded.</div>
       </div>
     </section>
 
-    <section id="tab-tools" class="panel" hidden>
+    <section role="tabpanel" aria-labelledby="nav-tools" id="tab-tools" class="panel" hidden>
       <div class="card">
-        <h2>Startup &amp; Runtime Tools</h2>
+        <h2>Startup and tools</h2>
         <label for="startup-select">Open at login</label>
         <select id="startup-select"></select>
         <div id="tool-toggles" class="stack"></div>
         <button id="save-workflow" class="primary" type="button">Save workflow preferences</button>
       </div>
       <div class="card">
-        <h2>Provider Credentials (Presence Only)</h2>
+        <h2>Provider credentials</h2>
         <p class="muted">Secret values are never displayed. Sign out deletes the local credential file on this computer.</p>
         <div id="cred-list"></div>
       </div>
     </section>
 
-    <section id="tab-screens" class="panel" hidden>
+    <section role="tabpanel" aria-labelledby="nav-screens" id="tab-screens" class="panel" hidden>
       <div class="card">
-        <h2>Unattended Agent Mode</h2>
+        <h2>Agent Mode</h2>
         <p id="agent-mode-status" class="muted">Checking…</p>
+        <p class="disclosure" id="agent-disclosure">Enabling Agent Mode grants your account <strong>unrestricted passwordless sudo</strong>. It disables sleep, sets the performance governor, restarts after a kernel panic, starts services at boot, enables the WAN-deny firewall and installs Debian security updates automatically.</p>
         <label for="agent-admin-pass">Local administrator password (verified via PAM, never saved)</label>
         <input id="agent-admin-pass" type="password" autocomplete="current-password" placeholder="Linux owner password">
-        <div class="header-actions">
-          <button id="enable-agent-mode" class="primary" type="button">Enable Agent Mode</button>
+        <div class="actions">
+          <button id="enable-agent-mode" aria-describedby="agent-disclosure" class="primary" type="button">Enable Agent Mode</button>
           <button id="disable-agent-mode" type="button">Disable Agent Mode</button>
         </div>
       </div>
       <div class="card">
-        <h2>Active Virtual Agent Screens</h2>
+        <h2>Active virtual screens</h2>
         <div id="screens-list" class="muted">No active virtual screens.</div>
       </div>
     </section>
 
-    <section id="tab-network" class="panel" hidden>
+    <section role="tabpanel" aria-labelledby="nav-network" id="tab-network" class="panel" hidden>
       <div class="card">
         <h2>Identity</h2>
         <p id="identity-detail" class="muted"></p>
@@ -93,20 +96,20 @@
         <button id="save-name" class="primary" type="button">Save computer name</button>
       </div>
       <div class="card">
-        <h2>SSH Authorized Keys (Public Keys Only)</h2>
+        <h2>Authorized SSH keys (public keys only)</h2>
         <label for="ssh-keys">One OpenSSH public key per line</label>
         <textarea id="ssh-keys" rows="6" spellcheck="false" autocomplete="off"></textarea>
         <button id="save-keys" class="primary" type="button">Save authorized_keys</button>
       </div>
     </section>
 
-    <section id="tab-updates" class="panel" hidden>
+    <section role="tabpanel" aria-labelledby="nav-updates" id="tab-updates" class="panel" hidden>
       <div class="card">
-        <h2>OS &amp; Tool Maintenance</h2>
+        <h2>OS and tool maintenance</h2>
         <p class="muted">Agent Mode enables Debian security-only patches automatically (no auto-reboot). Run explicit full upgrades or repository checks below with your local administrator password.</p>
         <label for="upd-admin-pass">Local administrator password</label>
         <input id="upd-admin-pass" type="password" autocomplete="current-password" placeholder="Linux owner password">
-        <div class="header-actions">
+        <div class="actions">
           <button id="upd-check" type="button">Check repositories</button>
           <button id="upd-download" type="button">Download updates</button>
           <button id="upd-install" class="primary" type="button">Install upgrades…</button>
@@ -114,7 +117,7 @@
         <pre id="upd-output" class="mono" hidden></pre>
       </div>
       <div class="card">
-        <h2>Box History</h2>
+        <h2>Computer history</h2>
         <div id="history-list" class="muted">No history events recorded yet.</div>
       </div>
     </section>

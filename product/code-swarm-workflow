@@ -95,7 +95,7 @@ def gui():
     root = tk.Tk()
     from codeswarm_ui import apply_theme, scroll_frame
     apply_theme(root)
-    root.title('Code Swarm — Workflows')
+    root.title('CodeSwarm — Workflows')
     root.geometry('760x700'); root.minsize(700, 580)
     frame = scroll_frame(root, padding=20)
     ttk.Label(frame, text='Choose your workflow', font=('DejaVu Sans', 18, 'bold')).pack(anchor='w')

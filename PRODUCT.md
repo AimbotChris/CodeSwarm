@@ -1,10 +1,14 @@
-# Code Swarm OS
+# CodeSwarm OS
 
 <!-- impeccable:product-schema 1 -->
 
 ## Platform
 
-Linux desktop (Debian 13 amd64, Xorg/Openbox, Python Tk). This native desktop is outside Impeccable's web/iOS/Android platform taxonomy; it must not be treated as a website or mobile app. The fleet and remote desktop interfaces are separate browser surfaces.
+adaptive
+
+CodeSwarm ships web interfaces for Studio, Settings, Workers and Private desktop,
+and a native Debian 13 desktop using Tk, Xorg and Openbox. Each uses the controls
+of its platform.
 
 ## Users
 
@@ -29,7 +33,9 @@ First login should offer a short guided setup for naming, Wi-Fi or Ethernet, Tai
 
 ## Brand Commitments
 
-Code Swarm OS; retain the existing mark in `brand/`. The requested desktop is clean, minimal, lightweight, dark mode, and easy to use. T3 Code colors and styling are the approved reference, with large clear buttons and short instructions. Installer branding should create continuity with the desktop while acknowledging the Debian foundation.
+Follow [DESIGN.md](DESIGN.md) across all owned interfaces. Use the website's
+CodeSwarm wordmark, amber and ivory bracket bee, charcoal canvas and amber actions.
+Keep native controls large, keyboard accessible and clear. Preserve Debian credit.
 
 ## Evidence on Hand
 

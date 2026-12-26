@@ -20,7 +20,7 @@ lb config noauto --mode debian --distribution trixie --architectures amd64 \\
  --mirror-bootstrap https://deb.debian.org/debian/ --mirror-chroot https://deb.debian.org/debian/ \\
  --mirror-binary https://deb.debian.org/debian/ --security true --updates true \\
  --bootappend-live "boot=live components username=swarm hostname=code-swarm noswap noeject live-config.noroot" \\
- --iso-application "Code Swarm OS — Debian 13" \\
+ --iso-application "CodeSwarm OS — Debian 13" \\
  --memtest none --chroot-squashfs-compression-type zstd \\
  --chroot-squashfs-compression-level 3 "$@"
 ''',0o755)
@@ -180,13 +180,13 @@ exec(Path('/work/scripts/add-remote.py').read_text())
 
 put("config/rootfs/excludes", "var/lib/apt/lists/*\n")
 put("config/hooks/live/0950-boot-timeout.hook.binary", "#!/bin/sh\nset -eu\nif [ -d binary/isolinux ]; then cd binary; fi\n# Keep hook-installed remote packages on the installed system.\n: > live/filesystem.packages-remove\n",0o755)
-# Code Swarm OS installed session: no account name is assumed.
+# CodeSwarm OS installed session: no account name is assumed.
 put('config/includes.chroot/etc/lightdm/lightdm.conf.d/50-codex.conf','''[Seat:*]
 user-session=code-swarm
 greeter-hide-users=false
 ''')
 put('config/includes.chroot/usr/share/xsessions/code-swarm.desktop','''[Desktop Entry]
-Name=Code Swarm OS
+Name=CodeSwarm OS
 Comment=Codex worker with visible recovery controls
 Exec=/usr/local/bin/code-swarm-session
 Type=Application
@@ -194,7 +194,7 @@ DesktopNames=OPENBOX
 ''')
 put('config/includes.chroot/usr/local/bin/code-swarm-inventory',Path('/work/product/code-swarm-inventory').read_text(),0o755)
 p=root/'config/package-lists/desktop.list.chroot';p.write_text(p.read_text()+'python3-tk\nx11-utils\n')
-put('config/includes.chroot/etc/issue','Code Swarm OS — powered by Debian GNU/Linux 13\\n \\l\n')
+put('config/includes.chroot/etc/issue','CodeSwarm OS — powered by Debian GNU/Linux 13\\n \\l\n')
 put('config/includes.chroot/etc/lightdm/lightdm-gtk-greeter.conf.d/60-code-swarm.conf','''[greeter]
 background=#14252b
 font-name=DejaVu Sans 12

@@ -6,7 +6,7 @@ def put(name,text,mode=0o644):
 put('usr/local/bin/code-swarm-home',Path('/work/product/code-swarm-home').read_text(),0o755)
 put('usr/share/polkit-1/actions/com.codeswarm.connect.policy','''<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN" "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
-<policyconfig><vendor>Code Swarm OS</vendor><action id="com.codeswarm.connect">
+<policyconfig><vendor>CodeSwarm OS</vendor><action id="com.codeswarm.connect">
 <description>Connect this computer to Tailscale</description>
 <message>Enter your local administrator password to enable Tailscale and begin browser sign-in.</message>
 <defaults><allow_any>no</allow_any><allow_inactive>no</allow_inactive><allow_active>auth_admin</allow_active></defaults>
