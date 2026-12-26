@@ -19,7 +19,24 @@ spec.loader.exec_module(onboard)
 FAKE_TS = 'tskey-auth-SYNTHETIC-NOT-A-REAL-KEY'
 
 
+DESTINATION = {'architecture': 'amd64', 'ram_gib': 8, 'disk_gb': 128}
+
+
 class OnboardStudioTests(unittest.TestCase):
+    def test_destination_is_explicit_and_does_not_follow_build_host(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(onboard.platform, 'machine', return_value='arm64'):
+            for value in (None, {}, {'architecture': 'arm64'}, {'architecture': 'x86'},
+                          dict(DESTINATION, ram_gib=0), dict(DESTINATION, disk_gb=True)):
+                with self.subTest(value=value), self.assertRaises(ValueError):
+                    onboard.build_bundle_from_payload({'destination': value}, tmp)
+            self.assertFalse(list(Path(tmp).iterdir()))
+            result = onboard.build_bundle_from_payload({'destination': DESTINATION, 'generate_ssh_host_key': False}, tmp)
+            self.assertEqual(json.loads(Path(result['recipe_path']).read_text())['destination'], DESTINATION)
+            self.assertEqual(onboard.check_job_destination(result), Path(result['recipe_path']))
+            for other in (dict(DESTINATION, ram_gib=16), {'architecture': 'arm64'}, None):
+                with self.assertRaises(ValueError):
+                    onboard.check_job_destination(dict(result, destination=other))
+
     def test_inspect_never_recursively_globs_home(self):
         src = (ROOT / 'builder/onboard.py').read_text(encoding='utf-8')
         self.assertNotIn("glob('**/", src)
@@ -36,6 +53,7 @@ class OnboardStudioTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             out_base = Path(tmp) / 'builds'
             payload = {
+                'destination': DESTINATION,
                 'computer_name': 'Studio Mini',
                 'hostname': 'studio-mini',
                 'timezone': 'America/New_York',
@@ -94,16 +112,17 @@ class OnboardStudioTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             with self.assertRaises(ValueError):
                 onboard.build_bundle_from_payload({
+                    'destination': DESTINATION,
                     'unattended_single_disk': True,
                     'single_disk_confirm': 'wrong',
                     'output_base': tmp,
                 })
         with self.assertRaises(ValueError):
-            onboard.build_bundle_from_payload({'output_base': str(ROOT / 'bad-out')})
+            onboard.build_bundle_from_payload({'output_base': str(ROOT / 'bad-out'), 'destination': DESTINATION})
 
     def test_empty_tool_selection_and_owner_opt_in(self):
         with tempfile.TemporaryDirectory() as tmp:
-            payload = {'tools': [], 'startup': 'none', 'generate_ssh_host_key': False}
+            payload = {'destination': DESTINATION, 'tools': [], 'startup': 'none', 'generate_ssh_host_key': False}
             result = onboard.build_bundle_from_payload(payload, tmp)
             recipe = json.loads(Path(result['recipe_path']).read_text())
             self.assertEqual(recipe['tools'], [])
@@ -158,11 +177,23 @@ class OnboardStudioTests(unittest.TestCase):
             with self.assertRaises(urllib.error.HTTPError) as ctx:
                 urllib.request.urlopen(req, timeout=3)
             self.assertEqual(ctx.exception.code, 403)
+            # Changing the destination cannot enqueue a mismatched ISO job.
+            for action in ('build-clean', 'personalize'):
+                with self.subTest(action=action), patch.object(jobs, 'start') as start:
+                    url = f'http://127.0.0.1:{port}/api/job/{action}'
+                    request = urllib.request.Request(
+                        url, data=json.dumps({'destination': {'architecture': 'arm64'}}).encode(),
+                        headers={'Content-Type': 'application/json', 'X-CodeSwarm-CSRF': token})
+                    with self.assertRaises(urllib.error.HTTPError) as rejected:
+                        urllib.request.urlopen(request, timeout=3)
+                    self.assertEqual(rejected.exception.code, 400)
+                    self.assertIn(b'ARM64', rejected.exception.read())
+                    start.assert_not_called()
             # Valid CSRF -> 200
             with tempfile.TemporaryDirectory() as tmp:
                 req2 = urllib.request.Request(
                     f'http://127.0.0.1:{port}/api/build-bundle',
-                    data=json.dumps({'computer_name': 'HTTP Test', 'generate_ssh_host_key': False, 'output_base': tmp}).encode(),
+                    data=json.dumps({'destination': DESTINATION, 'computer_name': 'HTTP Test', 'generate_ssh_host_key': False, 'output_base': tmp}).encode(),
                     headers={'Content-Type': 'application/json', 'X-CodeSwarm-CSRF': token},
                     method='POST',
                 )

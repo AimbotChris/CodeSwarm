@@ -52,13 +52,28 @@ def validate_enrollment(section):
     return cleaned
 
 
+def validate_destination(value):
+    """Only emit images for a supported destination, independent of the build host."""
+    if not isinstance(value, dict) or set(value) - {'architecture', 'ram_gib', 'disk_gb'}:
+        raise ValueError('Choose the destination CPU architecture in Step 1.')
+    architecture = value.get('architecture')
+    if architecture == 'arm64':
+        raise ValueError('Debian supports ARM64, but CodeSwarm has no ARM64 installer or toolchain yet.')
+    if architecture != 'amd64':
+        raise ValueError('This CodeSwarm image requires a 64-bit Intel or AMD destination (amd64).')
+    for field in ('ram_gib', 'disk_gb'):
+        if field in value and (type(value[field]) is not int or value[field] < 1):
+            raise ValueError('Use positive whole numbers for destination memory and storage.')
+    return dict(value)
+
+
 def validate(value):
     if not isinstance(value, dict):
         raise ValueError('The recipe must be a JSON object.')
     required = {'schema', 'tools', 'startup'}
-    optional = {'enrollment', 'agent_mode', 'tuning'}
+    optional = {'enrollment', 'agent_mode', 'tuning', 'destination'}
     if not required <= set(value) or set(value) - (required | optional):
-        raise ValueError('The recipe must contain only schema, tools, startup, and optional enrollment/agent_mode/tuning.')
+        raise ValueError('The recipe must contain only schema, tools, startup, and optional destination/enrollment/agent_mode/tuning.')
     if type(value['schema']) is not int or value['schema'] != 1:
         raise ValueError('Unsupported recipe version.')
     tools = value['tools']
@@ -74,6 +89,8 @@ def validate(value):
     if 't3' in tools and not {'codex', 'claude', 'opencode'} & set(tools):
         raise ValueError('Check at least one provider for T3 Code: Codex CLI, Claude Code or OpenCode.')
     result = {'schema': 1, 'tools': [n for n in LABELS.values() if n in tools], 'startup': startup}
+    if 'destination' in value:
+        result['destination'] = validate_destination(value['destination'])
     if 'enrollment' in value:
         result['enrollment'] = validate_enrollment(value['enrollment'])
     for flag in ('agent_mode', 'tuning'):
@@ -125,6 +142,9 @@ def source_paths(root=ROOT):
 
 def bundle(destination, selection, root=ROOT):
     selection = validate(selection)
+    if 'destination' in selection:
+        # Per-box inventory stays in Studio's local recipe. A clean image is reusable.
+        selection['destination'] = {'architecture': selection['destination']['architecture']}
     paths = source_paths(root)
     if any(n in {'config/workflow.json', 'source-sha256.json'} for _, n in paths):
         raise ValueError('Generated recipe and source hashes must not be in the source allowlist.')

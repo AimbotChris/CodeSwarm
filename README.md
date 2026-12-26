@@ -26,6 +26,12 @@ Clone or download this repo, then:
 This opens a guided 5-step web studio at `http://127.0.0.1:8767` to inspect your
 machine, pick tools & Agent Mode, bake per-box revocable credentials into an
 Enrollment Bundle v2 (`REVOKE.md` included), and review the effective install policy.
+
+Choose the **destination processor** in Step 1. A Mac with Apple Silicon can build
+an amd64 installer for an Intel or AMD PC. Debian supports ARM64, but CodeSwarm
+does not yet ship an ARM64 kernel, boot image or pinned toolchain. Studio blocks
+that combination before creating credentials.
+
 Agent Mode defaults off and includes passwordless sudo when selected. Building
 and personalizing an ISO requires macOS with Lima and QEMU. Flashing requires
 a removable external USB drive and terminal confirmation of its exact disk ID.

@@ -14,11 +14,14 @@
         <div class="logo-dot" aria-hidden="true"></div>
         <div>
           <h1>CodeSwarm Studio</h1>
-          <p class="subtitle">Zero-touch agent box onboarding · 100% local · secrets never leave your machine</p>
+          <p class="subtitle">Prepare a Debian installer for another computer</p>
         </div>
       </div>
-      <div id="preflight" class="preflight" aria-label="Host readiness">
-        <span class="pill">Inspecting host…</span>
+      <div class="builder-info">
+        <h2>Build computer <span>· this device</span></h2>
+        <div id="preflight" class="preflight" aria-label="Build computer readiness">
+          <span class="pill">Checking this device…</span>
+        </div>
       </div>
     </header>
 
@@ -30,13 +33,36 @@
       <button class="step" data-step="5" type="button"><span>5</span>Build &amp; Flash</button>
     </nav>
 
+    <div id="destination-summary" class="destination-summary" hidden>
+      <span id="destination-label"></span>
+      <button id="edit-destination" class="ghost small" type="button">Change destination</button>
+    </div>
     <p id="toast" class="toast" role="status" aria-live="polite" hidden></p>
 
     <!-- STEP 1 -->
     <section class="panel" data-panel="1">
       <div class="panel-head">
-        <h2>Name your box &amp; set up the owner account</h2>
-        <p class="muted">We auto-detected your Git identity, timezone, and SSH public keys. Everything stays local.</p>
+        <h2>Which computer will run CodeSwarm?</h2>
+        <p class="muted">The specs above describe the build computer. Choose the processor in the machine you’ll install on.</p>
+      </div>
+      <div class="card destination-card">
+        <div class="destination-fields">
+          <label>Destination processor
+            <select id="target-arch" required aria-describedby="target-note">
+              <option value="">Choose a processor…</option>
+              <option value="amd64">Intel or AMD · 64-bit (amd64 / x86_64)</option>
+              <option value="arm64">ARM · 64-bit (arm64 / aarch64) · unavailable</option>
+            </select>
+          </label>
+          <label>Memory (GiB) <small class="muted">optional</small>
+            <input id="target-ram" type="number" inputmode="numeric" min="1" step="1" placeholder="e.g. 8">
+          </label>
+          <label>Storage (GB) <small class="muted">optional</small>
+            <input id="target-disk" type="number" inputmode="numeric" min="1" step="1" placeholder="e.g. 128">
+          </label>
+        </div>
+        <p id="target-note" class="target-note" role="status" aria-live="polite">On the destination, run <code>uname -m</code> in Linux or check System type in Windows Settings.</p>
+        <p class="muted small">Memory and storage stay in your local recipe for reference. They don’t change the build VM or select a disk.</p>
       </div>
       <div class="grid-2">
         <div class="card">
@@ -87,7 +113,7 @@
       </div>
       <div class="nav-row">
         <span></span>
-        <button class="primary next-btn" data-next="2" type="button">Continue to Tools &amp; Mode →</button>
+        <button id="destination-next" class="primary next-btn" data-next="2" disabled type="button">Continue to Tools &amp; Mode →</button>
       </div>
     </section>
 
@@ -278,7 +304,7 @@
     <section class="panel" data-panel="4" hidden>
       <div class="panel-head">
         <h2>Review your one-shot plan</h2>
-        <p class="muted">Confirm everything below. Secret values are never displayed or logged. One click assembles your recipe, encrypted/mode-0600 bundle, and <code>REVOKE.md</code>.</p>
+        <p class="muted">Confirm everything below. Secret values are never displayed or logged. One click assembles your recipe, private enrollment bundle, and <code>REVOKE.md</code>.</p>
       </div>
 
       <div class="grid-2">
@@ -297,7 +323,7 @@
           <input id="output_base" type="text">
         </label>
         <div class="action-bar">
-          <button id="assemble-btn" class="primary large" type="button">Assemble Enrollment Bundle &amp; Recipe</button>
+          <button id="assemble-btn" disabled class="primary large" type="button">Assemble Enrollment Bundle &amp; Recipe</button>
         </div>
       </div>
 
@@ -328,15 +354,15 @@
     <section class="panel" data-panel="5" hidden>
       <div class="panel-head">
         <h2>Build ISO &amp; Flash USB</h2>
-        <p class="muted">Build the clean Debian amd64 ISO once in the isolated Lima VM, then personalize in ~2 seconds whenever you add a new box.</p>
+        <p class="muted">Build a clean ISO for the selected destination, then personalize it for one machine.</p>
       </div>
 
       <div class="grid-3">
         <div class="card">
           <span class="step-badge">A · Once per release</span>
           <h3>Build Clean Base ISO</h3>
-          <p class="muted small">Runs Debian 13 amd64 <code>live-build</code> inside the isolated <code>codeswarm-builder-v1</code> VM (no credentials inside).</p>
-          <button id="btn-build-clean" class="ghost full" type="button">Build Clean Base ISO</button>
+          <p class="muted small">Runs Debian 13 <code>live-build</code> in an isolated VM on your Mac. The clean image contains no enrollment credentials.</p>
+          <button id="btn-build-clean" disabled class="ghost full" type="button">Build Clean Base ISO</button>
         </div>
 
         <div class="card">
@@ -346,7 +372,7 @@
           <label>Type <code>PRIVATE</code> to confirm:
             <input id="personalize-confirm" type="text" placeholder="PRIVATE">
           </label>
-          <button id="btn-personalize" class="primary full" type="button">Personalize Private ISO</button>
+          <button id="btn-personalize" disabled class="primary full" type="button">Personalize Private ISO</button>
         </div>
 
         <div class="card">
@@ -356,7 +382,7 @@
           <div id="usb-list" class="muted small">Checking external drives…</div>
           <div class="row-between">
             <button id="refresh-usb" class="ghost small" type="button">Refresh USB</button>
-            <button id="copy-flash-cmd" class="ghost small" type="button">Copy flash command</button>
+            <button id="copy-flash-cmd" disabled class="ghost small" type="button">Copy flash command</button>
           </div>
           <pre id="flash-cmd-preview" class="console tiny-console"></pre>
         </div>

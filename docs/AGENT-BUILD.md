@@ -12,7 +12,7 @@ python3 builder/onboard.py
 
 This opens a 5-step local web studio at `http://127.0.0.1:8767` (loopback-only,
 CSRF-protected, zero external dependencies):
-1. **Box & Identity:** auto-detects your Git identity, timezone, and `~/.ssh/*.pub` public keys; lets you name the computer and optionally hash the Linux owner password.
+1. **Box & Identity** asks for the destination processor separately from your build computer. Enter the destination’s optional RAM and disk capacity to include them in the local recipe. Confirm your account, timezone, Git identity and SSH public keys.
 2. **Tools & Mode:** pick tools, startup choice, **Agent Mode** (no sleep, performance CPU, panic reboot, linger, WAN firewall, Debian security-only updates, passwordless `sudo`), optional **Unattended Single-Disk Install** (`SINGLE-DISK-ERASE`, fails closed if `!= 1` non-USB internal disk), and first-boot **Settings & Private Desktop** web password.
 3. **Networks & Sign-Ins:** optional per-box Wi-Fi, Tailscale auth/OAuth key, Claude `setup-token`/API key, Codex API key or throwaway device-auth mint, OpenCode JSON, and per-box GitHub SSH keypair (+ optional `gh ssh-key add` and PAT).
 4. **Review ONE Plan & Assemble:** reviews every item by source (never displaying secrets), packs `code-swarm-enrollment.tar` (`0600`) + `recipe.json` + `REVOKE.md` into a mode-`0700` folder outside the repo.
@@ -78,9 +78,20 @@ from the recipe.
 
 ## Choose the local build environment
 
-The result is always a Debian 13 amd64 installer for a separate x86_64 PC. "Host
-independent" describes this prompt and source recipe, not an ability to create
-arbitrary Windows/macOS installation media.
+Select the architecture of the computer that will boot the installer. Run
+`uname -m` on that computer, or check System type in Windows Settings.
+
+- **x86_64 / amd64** is the supported 64-bit Intel or AMD target. Apple Silicon
+  build computers use x86_64 emulation for this target.
+- **aarch64 / arm64** is a [Debian 13 architecture](https://www.debian.org/releases/trixie/arm64/ch02s01.en.html).
+  An ARM64 CodeSwarm port still needs a matching boot chain, kernel, verified
+  provider binaries and boot testing on the intended hardware. Studio stops before
+  assembly when this option is selected.
+
+Studio records `destination.architecture` in the recipe. Optional `ram_gib`
+and `disk_gb` are reference values for the local plan and stay out of the
+clean image. Editing these fields clears previous build and flash selections.
+Older JSON recipes and the Markdown template continue to target amd64.
 
 **macOS:** use the existing isolated Lima/QEMU front end and its prerequisites in
 [MAC-BUILDER.md](MAC-BUILDER.md). Pass the confirmed recipe:

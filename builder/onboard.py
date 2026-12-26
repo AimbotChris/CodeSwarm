@@ -159,10 +159,23 @@ def inspect_host():
     }
 
 
+def check_job_destination(body):
+    destination = recipe_mod.validate_destination(body.get('destination'))
+    recipe = Path(body.get('recipe_path', ''))
+    if not recipe.is_file() or recipe.is_symlink():
+        raise ValueError('Assemble your recipe in Step 4 first.')
+    if recipe_mod.read(recipe).get('destination') != destination:
+        raise ValueError('The destination has changed. Assemble a new recipe in Step 4.')
+    return recipe
+
+
 def build_bundle_from_payload(payload, output_base=None):
     """Validate form inputs, mint keys/hashes, pack Bundle v2 + recipe + REVOKE.md."""
     if not isinstance(payload, dict):
         raise ValueError('Invalid onboarding payload.')
+
+    # Validate before creating directories, generating credentials or contacting providers.
+    destination = recipe_mod.validate_destination(payload.get('destination'))
 
     # 1. Validate recipe selections (tools, startup, agent_mode, tuning, enrollment flags).
     tools = payload.get('tools', ['t3', 'codex', 'claude', 'opencode', 'development'])
@@ -338,6 +351,7 @@ def build_bundle_from_payload(payload, output_base=None):
 
         recipe_data = recipe_mod.validate({
             'schema': 1,
+            'destination': destination,
             'tools': tools,
             'startup': startup,
             'agent_mode': agent_mode,
@@ -370,6 +384,7 @@ def build_bundle_from_payload(payload, output_base=None):
         'box_id': box_id,
         'output_dir': str(out_dir),
         'recipe_path': str(recipe_path),
+        'destination': destination,
         'bundle_path': str(bundle_path) if bundle_path else None,
         'revoke_md': revoke_md,
         'items': [{'name': k, 'source': v} for k, v in summary_rows],
@@ -531,19 +546,19 @@ def make_handler(port, csrf_token, jobs):
                 if path == '/api/build-bundle':
                     result = build_bundle_from_payload(body)
                     self._send(200, result); return
-                if path in ('/api/job/build-clean', '/api/job/personalize') and platform.system() != 'Darwin':
-                    raise ValueError('Use a Mac with Lima and QEMU for ISO builds.')
+                if path in ('/api/job/build-clean', '/api/job/personalize'):
+                    recipe_path = check_job_destination(body)
+                    if platform.system() != 'Darwin':
+                        raise ValueError('Use a Mac with Lima and QEMU for ISO builds.')
                 if path == '/api/job/build-clean':
-                    recipe_path = Path(body.get('recipe_path', ''))
-                    if not recipe_path.is_file():
-                        raise ValueError('Recipe file not found.')
                     out_dir = Path(body.get('output_dir') or (DEFAULT_OUT_BASE / ('clean-' + time.strftime('%Y%m%d-%H%M%S'))))
                     job = jobs.start('build-clean', [sys.executable, str(ROOT / 'builder/mac.py'), 'build', '--recipe', str(recipe_path), '--output', str(out_dir)])
                     self._send(200, {'ok': True, 'job_id': job['id'], 'output_dir': str(out_dir)}); return
                 if path == '/api/job/personalize':
                     bundle_path = Path(body.get('bundle_path', ''))
-                    if not bundle_path.is_file():
-                        raise ValueError('Bundle archive not found.')
+                    if (bundle_path != recipe_path.with_name('code-swarm-enrollment.tar')
+                            or bundle_path.is_symlink() or not bundle_path.is_file()):
+                        raise ValueError('Use the enrollment bundle assembled with this recipe.')
                     if body.get('confirm') != 'PRIVATE':
                         raise ValueError('Type PRIVATE to confirm private ISO remastering.')
                     out_dir = Path(body.get('output_dir') or (bundle_path.parent / ('iso-' + time.strftime('%H%M%S'))))

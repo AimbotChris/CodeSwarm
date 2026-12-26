@@ -6,6 +6,70 @@ let currentStep = 1;
 let csrfToken = '';
 let codexAuthJson = '';
 let lastResult = null;
+let assembling = false;
+let generation = 0;
+const targetFields = ['target-arch', 'target-ram', 'target-disk'];
+
+function destination() {
+  const specs = { architecture: $('target-arch').value };
+  if ($('target-ram').value) specs.ram_gib = $('target-ram').valueAsNumber;
+  if ($('target-disk').value) specs.disk_gb = $('target-disk').valueAsNumber;
+  return specs;
+}
+
+function destinationLabel() {
+  const d = destination();
+  const label = d.architecture === 'amd64' ? 'Intel / AMD 64-bit · amd64' :
+    d.architecture === 'arm64' ? 'ARM64 · unavailable' : 'Choose a processor';
+  return [label, d.ram_gib && d.ram_gib + ' GiB RAM', d.disk_gb && d.disk_gb + ' GB disk'].filter(Boolean).join(' · ');
+}
+
+function destinationReady() {
+  return $('target-arch').value === 'amd64' && targetFields.every(id => $(id).validity.valid);
+}
+
+const cpuHelp = $('target-note').textContent;
+function renderDestination() {
+  const arch = $('target-arch').value;
+  const ready = destinationReady();
+  const note = $('target-note');
+  note.dataset.state = ready ? 'supported' : (arch ? 'blocked' : '');
+  if (arch === 'arm64') {
+    note.textContent = 'Debian supports ARM64. CodeSwarm’s installer and bundled tools currently require an Intel or AMD processor. An amd64 ISO won’t boot on this destination.';
+  } else if (ready) {
+    note.textContent = 'Output · Debian 13 amd64 for a 64-bit Intel or AMD PC. Apple Silicon Macs build this image through emulation.';
+  } else {
+    note.textContent = arch ? 'Enter positive whole numbers for memory and storage, or leave them blank.' : cpuHelp;
+  }
+  $('destination-next').disabled = !ready;
+  $('destination-summary').hidden = currentStep === 1;
+  $('destination-label').textContent = 'Destination · ' + destinationLabel();
+  $('assemble-btn').disabled = !ready || assembling;
+  const canBuild = ready && inspectData?.host?.can_mac_build;
+  for (const id of ['btn-build-clean', 'btn-personalize']) {
+    const assembled = id === 'btn-build-clean' ? lastResult?.recipe_path : lastResult?.bundle_path;
+    $(id).disabled = !canBuild || !assembled;
+    $(id).title = !canBuild ? 'Requires a supported destination and a Mac with Lima and QEMU' :
+      !assembled ? 'Assemble your selection in Step 4 first' : '';
+  }
+  renderFlashCommand();
+}
+
+function invalidateDestination() {
+  generation++;
+  lastResult = null;
+  $('job-status').textContent = 'Idle';
+  $('job-status').className = 'pill';
+  $('job-console').textContent = 'Assemble the recipe for this destination in Step 4.';
+  $('bundle-result').hidden = true;
+  toast('');
+  $('personalize-confirm').value = '';
+  renderDestination();
+}
+
+for (const id of targetFields) $(id).addEventListener('input', invalidateDestination);
+$('edit-destination').onclick = () => goStep(1);
+
 
 function toast(msg, isError = false) {
   const el = $('toast');
@@ -26,6 +90,9 @@ async function apiPost(url, payload) {
 }
 
 function goStep(step) {
+  if (step > 1 && !destinationReady()) {
+    step = 1;
+  }
   currentStep = step;
   document.querySelectorAll('.step').forEach(btn => {
     const n = Number(btn.dataset.step);
@@ -35,8 +102,9 @@ function goStep(step) {
   document.querySelectorAll('.panel').forEach(panel => {
     panel.hidden = Number(panel.dataset.panel) !== step;
   });
+  if (step === 1 && !destinationReady()) $('target-arch').focus();
   if (step === 4) renderPlan();
-  if (step === 5) renderFlashCommand();
+  renderDestination();
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
@@ -52,6 +120,7 @@ function collectAuthorizedKeys() {
 
 function gatherPayload() {
   return {
+    destination: destination(),
     computer_name: $('computer_name').value.trim(),
     hostname: $('hostname').value.trim(),
     timezone: $('timezone').value.trim(),
@@ -96,6 +165,8 @@ function renderPlan() {
   const p = gatherPayload();
   const sysDl = $('plan-system');
   sysDl.replaceChildren();
+  addSummaryRow(sysDl, 'Destination', destinationLabel());
+  addSummaryRow(sysDl, 'Image', 'Debian 13 amd64');
   addSummaryRow(sysDl, 'Computer name', p.computer_name || '(set after install)');
   addSummaryRow(sysDl, 'Hostname', p.hostname || '(auto-generated)');
   addSummaryRow(sysDl, 'Linux user', p.username ? (p.linux_password ? `${p.username} (preseeded hash)` : `${p.username} (interactive password)`) : 'Interactive');
@@ -136,8 +207,11 @@ function renderUsbList(disks) {
 }
 
 function renderFlashCommand() {
-  const iso = lastResult?.private_iso || (lastResult?.output_dir ? `${lastResult.output_dir}/iso/code-swarm-private-amd64.iso` : '~/CodeSwarm-Builds/.../code-swarm-private-amd64.iso');
-  $('flash-cmd-preview').textContent = `python3 builder/mac.py flash-usb --iso "${iso}"`;
+  const iso = destinationReady() && (lastResult?.private_iso || (!lastResult?.bundle_path && lastResult?.clean_iso));
+  $('copy-flash-cmd').disabled = !iso;
+  $('flash-cmd-preview').textContent = iso
+    ? "python3 builder/mac.py flash-usb --iso '" + iso.replaceAll("'", "'\\''") + "'"
+    : 'The flash command appears after a successful build for this destination.';
 }
 
 function renderPreflight(data) {
@@ -166,10 +240,7 @@ async function inspectHost(applyDefaults = false) {
     inspectData = data;
     csrfToken = data.csrf_token || '';
     renderPreflight(data);
-    for (const id of ['btn-build-clean', 'btn-personalize']) {
-      $(id).disabled = !data.host.can_mac_build;
-      $(id).title = data.host.can_mac_build ? '' : 'Requires macOS with Lima and QEMU';
-    }
+    renderDestination();
     renderUsbList(data.usb_disks || []);
     $('gh-hint').textContent = data.gh_authed
       ? 'gh CLI is signed in — ready to add the new key automatically.'
@@ -284,11 +355,14 @@ $('mint-codex-btn').onclick = async () => {
 };
 
 $('assemble-btn').onclick = async () => {
-  const btn = $('assemble-btn');
-  btn.disabled = true;
+  if (!destinationReady() || assembling) return;
+  const requested = generation;
+  assembling = true;
+  renderDestination();
   toast('Validating inputs and assembling Enrollment Bundle v2…');
   try {
     const res = await apiPost('/api/build-bundle', gatherPayload());
+    if (requested !== generation) return;
     lastResult = res;
     $('bundle-result').hidden = false;
     $('res-box-id').textContent = res.box_id;
@@ -299,7 +373,8 @@ $('assemble-btn').onclick = async () => {
   } catch (e) {
     toast(e.message, true);
   } finally {
-    btn.disabled = false;
+    assembling = false;
+    renderDestination();
   }
 };
 
@@ -311,18 +386,24 @@ $('copy-revoke').onclick = async () => {
 };
 
 $('btn-build-clean').onclick = async () => {
-  if (!lastResult?.recipe_path) {
+  const result = lastResult;
+  if (!destinationReady() || !result?.recipe_path) {
     toast('Assemble your recipe on Step 4 first.', true);
     return;
   }
   try {
     $('job-status').textContent = 'Building clean ISO…';
     $('job-status').className = 'pill warn';
-    const started = await apiPost('/api/job/build-clean', { recipe_path: lastResult.recipe_path });
+    const started = await apiPost('/api/job/build-clean', { destination: destination(), recipe_path: result.recipe_path });
     pollJob(
       started.job_id,
-      job => { $('job-console').textContent = (job.logs || []).join('\n') || 'Starting Lima builder VM…'; $('job-console').scrollTop = $('job-console').scrollHeight; },
+      job => { if (result !== lastResult) return; $('job-console').textContent = (job.logs || []).join('\n') || 'Starting Lima builder VM…'; $('job-console').scrollTop = $('job-console').scrollHeight; },
       job => {
+        if (result !== lastResult) return;
+        if (job.status === 'done') {
+          result.clean_iso = started.output_dir + '/code-swarm-amd64.iso';
+          renderFlashCommand();
+        }
         $('job-status').textContent = job.status === 'done' ? 'Clean ISO ready' : 'Build failed';
         $('job-status').className = 'pill ' + (job.status === 'done' ? 'ok' : 'warn');
         toast(job.status === 'done' ? `Clean ISO built in ${started.output_dir}` : 'Clean ISO build failed — inspect console output.', job.status !== 'done');
@@ -332,7 +413,8 @@ $('btn-build-clean').onclick = async () => {
 };
 
 $('btn-personalize').onclick = async () => {
-  if (!lastResult?.bundle_path) {
+  const result = lastResult;
+  if (!destinationReady() || !result?.bundle_path) {
     toast('Assemble a bundle on Step 4 first.', true);
     return;
   }
@@ -344,15 +426,16 @@ $('btn-personalize').onclick = async () => {
   try {
     $('job-status').textContent = 'Personalizing ISO…';
     $('job-status').className = 'pill warn';
-    const started = await apiPost('/api/job/personalize', { bundle_path: lastResult.bundle_path, confirm: confirmVal });
+    const started = await apiPost('/api/job/personalize', { destination: destination(), recipe_path: result.recipe_path, bundle_path: result.bundle_path, confirm: confirmVal });
     pollJob(
       started.job_id,
-      job => { $('job-console').textContent = (job.logs || []).join('\n') || 'Mapping bundle onto ISO root…'; $('job-console').scrollTop = $('job-console').scrollHeight; },
+      job => { if (result !== lastResult) return; $('job-console').textContent = (job.logs || []).join('\n') || 'Mapping bundle onto ISO root…'; $('job-console').scrollTop = $('job-console').scrollHeight; },
       job => {
+        if (result !== lastResult) return;
         $('job-status').textContent = job.status === 'done' ? 'Private ISO ready' : 'Personalize failed';
         $('job-status').className = 'pill ' + (job.status === 'done' ? 'ok' : 'warn');
         if (job.status === 'done') {
-          lastResult.private_iso = started.output_dir + '/code-swarm-private-amd64.iso';
+          result.private_iso = started.output_dir + '/code-swarm-private-amd64.iso';
           renderFlashCommand();
         }
         toast(job.status === 'done' ? `Private ISO ready in ${started.output_dir}` : 'Personalization failed — make sure a clean ISO exists in the VM.', job.status !== 'done');
@@ -369,4 +452,5 @@ $('copy-flash-cmd').onclick = async () => {
   } catch (e) { toast('Could not copy: ' + e.message, true); }
 };
 
+renderDestination();
 inspectHost(true);

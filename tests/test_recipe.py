@@ -46,6 +46,22 @@ class RecipeTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     r['read'](path)
 
+    def test_destination_is_validated_and_only_architecture_reaches_image(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'builder').mkdir()
+            (root / 'builder/source-files.txt').write_text('')
+            selection = dict(schema=1, tools=[], startup='none',
+                             destination={'architecture': 'amd64', 'ram_gib': 8, 'disk_gb': 128})
+            archive = root / 'source.tar'
+            r['bundle'](archive, selection, root)
+            with tarfile.open(archive) as tar:
+                config = json.load(tar.extractfile('config/workflow.json'))
+                self.assertEqual(config['destination'], {'architecture': 'amd64'})
+            for architecture in ('arm64', 'armhf', 'unknown', None):
+                with self.assertRaises(ValueError):
+                    r['validate'](dict(selection, destination={'architecture': architecture}))
+
     def test_portable_bundle_contains_only_allowlisted_bytes_and_selection(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
