@@ -305,7 +305,7 @@ def main():
         print(f'Hostname:   {data["hostname"]}')
         print(f'Agent Mode: {"ON" if data["agent_mode"] else "OFF"}')
         if data['toolchain_versions']:
-            print('Toolchain:')
+            print('Image toolchain (installed versions may differ):')
             for line in data['toolchain_versions']:
                 print('  ' + line)
         if data['enrollment']:

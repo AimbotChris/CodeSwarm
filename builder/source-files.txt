@@ -86,6 +86,7 @@ product/codeswarm_space_env.sh
 product/code-swarm-settings
 product/code-swarm-settings-admin
 product/code-swarm-update-tools
+product/codeswarm_t3.py
 product/code-swarm-config-update
 product/settings/index.html
 product/settings/app.js

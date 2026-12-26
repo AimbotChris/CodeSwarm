@@ -53,7 +53,7 @@ Do not execute system configuration or root helpers on your development host.
 a dedicated Debian amd64 build VM. It reads `scripts/add-remote.py`, then the
 R5/R6/R7 overlays, then `scripts/configure-workflows.py`. Later overlays win.
 `builder/configure-firstboot.py` adds the dormant optional enrollment service.
-`builder/guest-build.sh` installs build dependencies, fetches pinned inputs,
+`builder/guest-build.sh` installs build dependencies, fetches checksum-verified inputs,
 generates configuration, builds the ISO, and exports manifests.
 
 The existing [Mac build front end](MAC-BUILDER.md) provisions that isolated VM.
@@ -64,7 +64,15 @@ awaiting fresh acceptance testing; see [status](STATUS.md).
 
 ## Updating tool inputs
 
-Review the upstream release, license, supported architecture, runtime requirements,
+T3 follows the latest stable GitHub release. `product/codeswarm_t3.py` validates
+the release tag, official Linux x64 asset URL and SHA-256 digest. Fetch saves the
+resolved release in `vendor/t3-release.json` after verification. Stage uses that
+same release offline and checks the bytes again. A missing digest, unexpected
+layout or changed tagged license stops the build. Review any upstream changes
+before changing the resolver or the notice hash. Run the [T3 smoke test](HANDOFF.md)
+against the exact resolved archive.
+
+For pinned provider CLIs, review the upstream release, license, supported architecture, runtime requirements,
 and T3 provider compatibility. Update `config/toolchain.json` with an exact version,
 immutable version URL, and SHA256 from upstream. Claude's native npm artifact was
 checked against registry SHA512 integrity before recording its SHA256. Do not use

@@ -58,6 +58,9 @@ fi
 set -eu
 systemctl daemon-reload
 systemctl enable --now code-swarm-update-download.timer
+if [ -L /usr/local/bin/t3 ] && [ -f /usr/share/code-swarm/toolchain.json ]; then
+ systemctl enable --now code-swarm-t3-update.timer
+fi
 # Do not enroll, enable sharing, restart desktop/provider services, or reboot.
 # An enabled reconciler adopts updated code on its next timer invocation.
 echo 'CodeSwarm management installed. Open Private desktop setup to approve sharing.'
@@ -65,7 +68,8 @@ echo 'CodeSwarm management installed. Open Private desktop setup to approve shar
     (control / 'prerm').write_text('''#!/bin/sh
 set -eu
 if [ "$1" = remove ]; then
- systemctl disable --now code-swarm-update-download.timer code-swarm-remote.timer
+ systemctl disable --now code-swarm-update-download.timer code-swarm-t3-update.timer code-swarm-remote.timer
+ systemctl stop code-swarm-t3-update.service
  if [ -e /etc/codex-remote/automatic ]; then
   systemctl stop code-swarm-greeter-vnc.service codex-websockify.service code-swarm-status-broker.service
  fi

@@ -15,14 +15,12 @@ The default recipe includes the full tool bundle and opens T3 Code at login when
 Git, SSH client, ripgrep and unzip are included in the base. Build-essential and
 Debian Node.js/npm are added when Development tools is selected, from signed
 Debian repositories. Git was already part of the original image.
-T3 Code's native Linux server and the native Codex, Claude Code and
-OpenCode CLIs are included from pinned, checksum-verified public vendor artifacts.
-They do not require npm installation at first login. The image runs the pinned
-`t3` binary. Codex includes its companion
+Builds fetch the latest stable native T3 Linux server and pinned Codex, Claude Code
+and OpenCode CLIs. All archives are SHA-256 verified and work without an npm
+installation at first login. Codex includes its companion
 runtimes. OpenCode uses the baseline x64 build for broader CPU compatibility.
-Exact versions, URLs, SHA256s and upstream license/notice inputs live in
-`config/toolchain.json`; an image keeps
-this file at `/usr/share/code-swarm/toolchain.json` and records CLI smoke-check
+The build resolves `config/toolchain.json` to exact versions, URLs, SHA256s
+and notices. Each image keeps these at `/usr/share/code-swarm/toolchain.json` and records CLI smoke-check
 versions in `/usr/share/code-swarm/toolchain-versions.txt`.
 CodeSwarm's license and third-party guide are installed under
 `/usr/share/doc/code-swarm`, with additional upstream notices in its `vendor` directory.
@@ -79,11 +77,12 @@ The build fails if an input is missing, changed, unsafe to extract, or if a CLI
 cannot report its version inside the Debian chroot. The same source allowlist
 includes the new recipe, manifest, launcher and guide.
 
-APT approval coverage remains limited to its approved signed repositories. Native
-provider binaries and T3's downloaded server archive require separate owner review
-or an image rebuild with reviewed pins. Their own update features are outside
-the OS approval executor. Do not assume APT will update them or roll them back.
-Inventory displays this boundary explicitly. Never bulk-upgrade providers during
+Managed T3 installations check for stable updates after boot and hourly.
+The next server start uses the verified release. Existing sessions keep running.
+See [updates](UPDATES.md#t3-code) for status and manual checks.
+
+APT approval covers signed repositories. Native provider CLI updates still
+require separate review. Never bulk-upgrade providers during
 an active session; stop work and review T3 compatibility before changing versions.
 
 The fleet console reports the ChatGPT process and the T3 server process

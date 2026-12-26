@@ -3,18 +3,13 @@
   "inputs": [
     {
       "name": "t3",
-      "version": "v0.1.4",
-      "file": "t3-0.1.4-linux-x64.tar.gz",
-      "url": "https://github.com/pingdotgg/t3code/releases/download/v0.1.4/t3-0.1.4-linux-x64.tar.gz",
-      "sha256": "8d759aff8b20f06fd2f4d20653b09b3bdffab88dee7752866582005cb4f031b9",
-      "kind": "tar",
-      "member": "t3-0.1.4-linux-x64/t3"
+      "version": "latest",
+      "kind": "tar"
     },
     {
       "name": "t3-license",
-      "version": "v0.1.4",
+      "version": "latest",
       "file": "t3-license.txt",
-      "url": "https://raw.githubusercontent.com/pingdotgg/t3code/v0.1.4/LICENSE",
       "sha256": "935d8f2af0c703f9c39517ee57cc4930b19d02d533be930b63f0e82f93614b43",
       "kind": "notice"
     },
