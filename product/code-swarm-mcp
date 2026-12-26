@@ -1,0 +1,11 @@
+#!/usr/bin/env python3
+"""Run the CodeSwarm fleet server or administer its local grants."""
+from pathlib import Path
+import sys
+
+root = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(root / 'share/code-swarm' if root == Path('/usr/local') else root))
+from fleet.mcp import main
+
+if __name__ == '__main__':
+    main()

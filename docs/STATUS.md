@@ -20,7 +20,7 @@ is ready for physical machines or that a provider's authentication works.
 
 Run the commands in [development setup](DEVELOPMENT.md) to reproduce source checks.
 CI repeats them on GitHub; a local pass is not a claim of a successful remote run.
-The workflow manifest in `config/toolchain.json` is the source of truth for pins.
+The workflow manifest in `config/toolchain.json` defines input selection. See the latest entry below for T3 release tracking.
 
 ## Before releasing an installer
 
@@ -172,7 +172,7 @@ new native-window rendering pass is claimed for this change.
 
 ## Handoff and test channel — 2026-12-17
 
-- [Compatibility, native CLI smoke and pilot gates](HANDOFF.md). The pinned
+- [Compatibility, native CLI smoke and pilot gates](HANDOFF.md). The then-pinned
   v0.1.4 CLI read a synthetic project from its same-version loopback server.
   No cross-machine move on this pin. Workers shows known blockers and leaves
   unobserved activity unknown. No remote job or provider sign-in was tested.
@@ -229,3 +229,44 @@ Debian 13 source tests, the four Node suites, the Xvfb Home smoke check,
 installer banner generation and the management package build were exercised
 separately. No new ISO boot, installed greeter, live sign-in, worker deployment,
 remote session or physical hardware qualification is implied.
+
+## Stable T3 release tracking — 2026-12-25
+
+New builds resolve the latest stable T3 Linux x64 archive. Managed workers
+check after boot and hourly, switching the executable for the next server start.
+See [T3 updates](UPDATES.md#t3-code).
+
+The resolver selected v0.1.18. Its SHA-256 matched the GitHub asset digest and
+upstream SHA256SUMS. The archive and tagged license staged successfully. A
+temporary installation accepted that release and skipped a repeat download.
+In a disposable Debian 13 amd64 VM the binary reported v0.1.18, served HTTP 200
+on 127.0.0.1:3773, accepted a synthetic project and returned an empty thread list.
+Pairing flags were checked through CLI help only.
+
+All 206 Python tests, four Node suites, Xvfb Home smoke and management package
+build passed in Debian. The staged timer and service passed systemd unit
+verification with the executable path redirected to the staging directory.
+Synthetic Chromium checks covered Workers, Settings and Studio at 320, 390,
+768 and 1160 CSS pixels and 200% CSS zoom. No installed timer run, ISO boot,
+provider authentication, real worker deployment or cross-machine move was tested.
+
+## Fleet MCP 1.0.0 and management 0.6.0
+
+[Setup and permissions](FLEET-MCP.md). The portable controller, worker endpoint,
+companion skill and Debian payload are built from source. The Python MCP client
+initialized the packaged stdio server, discovered 18 tools, read an empty fleet
+and received an error for invalid input. The skill passed structural validation
+and a synthetic decision exercise for ambiguous dispatch and laptop handoff.
+
+A disposable Debian 13 amd64 VM passed 219 Python tests, four Node suites,
+native Home smoke and the management package build. Synthetic Tailscale discovery
+and telemetry with a certificate-verified local nginx proxy exercised Basic Auth,
+worker key and CSRF checks, ranking, drain, a pending reboot request and resume.
+A real Xvfb screen was created, captured and closed. Two local T3 v0.1.18
+servers with separate test homes accepted synthetic launches into separate Git
+worktrees. Repeated request IDs returned the original thread IDs. The provider
+runs failed without configured accounts. Successful result retrieval was tested
+with synthetic responses only.
+
+No real tailnet pairing, paid provider run, cross-machine handoff, physical
+deployment, live upgrade or reboot, installer build or hardware test is claimed.

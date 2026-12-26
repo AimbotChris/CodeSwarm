@@ -36,6 +36,10 @@ except ImportError:
     def read_events(*_a, **_kw):
         return []
 
+fleet_root = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(fleet_root / 'share/code-swarm' if fleet_root == Path('/usr/local') else fleet_root))
+from fleet.worker import Worker, Refused
+
 VALID_WORKFLOWS = ('chatgpt', 't3', 'codex', 'claude', 'opencode', 'terminal', 'none')
 TOOL_BINARIES = {'chatgpt': 'chatgpt', 't3': 't3', 'codex': 'codex', 'claude': 'claude', 'opencode': 'opencode', 'terminal': 'xterm'}
 PUBKEY_PREFIXES = (
@@ -353,6 +357,13 @@ def make_handler(state, port):
             if not valid_host(self.headers.get('Host', '')):
                 self.send_error(403); return
             path = norm_path(self.path)
+            if path == '/api/fleet':
+                worker = Worker(state.home)
+                try:
+                    worker.policy(self.headers.get('X-CodeSwarm-Key'))
+                except (Refused, OSError, ValueError, KeyError, TypeError):
+                    self._send(403, {'error': 'Worker access denied.'}); return
+                self._send(200, {'csrf_token': state.csrf_token, 'schema': 1}); return
             if path == '/api/state':
                 self._send(200, state.snapshot()); return
             if path == '/api/doctor/share':
@@ -379,6 +390,18 @@ def make_handler(state, port):
                 self._send(400, {'error': str(exc)}); return
 
             path = norm_path(self.path)
+            if path == '/api/fleet':
+                try:
+                    if set(body) != {'tool', 'arguments'}:
+                        raise Refused('Expected a tool and arguments.')
+                    output = Worker(state.home, state.doctor).call(
+                        self.headers.get('X-CodeSwarm-Key'), body['tool'], body['arguments'])
+                    self._send(200, {'result': output})
+                except Refused as exc:
+                    self._send(200, {'error': str(exc)})
+                except Exception:
+                    self._send(500, {'error': 'Worker operation unavailable. Check status before retrying.'})
+                return
             try:
                 if path == '/api/workflow':
                     saved = save_workflow(body.get('startup'), body.get('disabled_tools'), home=state.home)

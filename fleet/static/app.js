@@ -19,7 +19,7 @@ function render(){
                      element('p',d.handoff_detail||'No verified destination.','detail'));
     card.append(preflight,states);
     if(d.resources){const r=d.resources;const p=element('p','RAM available: '+numeric(r.memory_available_mib,' MiB')+' / '+numeric(r.memory_total_mib,' MiB')+'\nDisk free: '+numeric(r.disk_free_gib,' GiB')+' / '+numeric(r.disk_total_gib,' GiB'),'resource');if(typeof r.disk_free_gib==='number'&&r.disk_free_gib<5)p.classList.add('warning');card.append(p);}
-    card.append(element('p','Telemetry: '+d.telemetry+' · Updates: '+(d.updates||'unknown'),'resource'),element('p',d.detail,'detail'));
+    card.append(element('p','Telemetry: '+d.telemetry+' · APT updates: '+(d.updates||'unknown'),'resource'),element('p',d.detail,'detail'));
     if(d.key_expiry_warning){card.append(element('p','Warning: Tailscale key expires in '+d.key_expiry_days+' days — disable key expiry for unattended use.','warning'));}
     if(d.desktop_url){const actions=element('div','','actions');card.append(actions);const a=element('a','Open desktop ↗','connect');a.href=d.desktop_url;a.target='_blank';a.rel='noopener noreferrer';a.setAttribute('data-expires',String(Math.min(d.expires_at,data.observed_at+90)));a.setAttribute('aria-label','Open desktop for '+d.name);actions.append(a);if(d.settings_url){const s=element('a','Settings ↗','connect secondary');s.href=d.settings_url;s.target='_blank';s.rel='noopener noreferrer';s.setAttribute('aria-label','Open settings for '+d.name);actions.append(s);}}else{card.append(element('p','Desktop link unavailable','warning'));}
     $('workers').append(card);

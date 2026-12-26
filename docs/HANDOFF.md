@@ -1,10 +1,16 @@
 # Handoff compatibility and pilot gate
 
 Investigation started from CodeSwarm main `ee94e6ae26cabab4ea09edd531bc1bbc6e2b8872`.
-No tested cross-machine pair yet. Keep the source awake. This review does not
-change the image pin, pair a machine, send work, or install an agent.
+No tested cross-machine pair yet. Keep the source awake until you verify the destination.
 
-## What works on the pin
+## Current builds
+
+CodeSwarm resolves the latest stable T3 release at fetch time. Installed workers
+also check for updates. A running server can lag behind the CLI until its next
+start. Record both machines’ running versions and test a real destination receipt
+before relying on handoff. The historical investigation below applies to v0.1.4.
+
+## Historical v0.1.4 smoke
 
 The SHA256-verified Linux x64 v0.1.4 archive ran in an isolated Debian 13.7
 amd64 guest. With an empty home and synthetic Git project, its CLI and server
@@ -64,9 +70,10 @@ curl, an unprivileged test user and no credentials. From the source directory ru
 set -eu
 lab=$(mktemp -d)
 python3 - "$lab" <<'PY'
-import json, pathlib, runpy, subprocess, sys
+import pathlib, runpy, subprocess, sys
 lab = pathlib.Path(sys.argv[1])
-pin = next(x for x in json.load(open('config/toolchain.json'))['inputs'] if x['name']=='t3')
+pin = runpy.run_path('product/codeswarm_t3.py')['latest']()
+print(pin['version'], pin['sha256'])
 tools = runpy.run_path('scripts/toolchain.py')
 archive = lab/'pin.tgz'
 subprocess.run(['curl','-fsSL','--proto','=https',pin['url'],'-o',archive], check=True)
@@ -90,7 +97,8 @@ curl -fsS --retry 60 --retry-connrefused --retry-delay 2 http://127.0.0.1:3773/ 
 "$lab/t3" thread list --project "$PWD" --json
 ```
 
-Keep the full archive layout. Extracting just the executable failed to resolve
+For an exact image retest, use the T3 entry from its exported toolchain manifest
+in place of the live lookup. Keep the full archive layout. Extracting just the executable failed to resolve
 `@cursor/sdk`. Keep any server diagnostics private and discard the VM.
 
 ## Next acceptance test, still pending

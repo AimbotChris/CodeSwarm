@@ -27,6 +27,32 @@ def payload(source, destination):
     put('usr/local/bin/code-swarm-desktop-mcp', (source / 'product/code-swarm-desktop-mcp').read_text(), 0o755)
     put('usr/local/bin/code-swarm-settings', (source / 'product/code-swarm-settings').read_text(), 0o755)
     put('usr/local/bin/code-swarm-update-tools', (source / 'product/code-swarm-update-tools').read_text(), 0o755)
+    put('usr/local/bin/codeswarm_t3.py', (source / 'product/codeswarm_t3.py').read_text())
+    put('usr/lib/systemd/system/code-swarm-t3-update.service', '''[Unit]
+Description=Prepare the latest verified stable T3 Code for the next launch
+ConditionPathIsSymbolicLink=/usr/local/bin/t3
+ConditionPathExists=/usr/share/code-swarm/toolchain.json
+After=network-online.target
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/code-swarm-update-tools sync-t3
+TimeoutStartSec=15min
+Nice=15
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/opt/code-swarm/tools /usr/local/bin -/var/lib/code-swarm
+''')
+    put('usr/lib/systemd/system/code-swarm-t3-update.timer', '''[Unit]
+Description=Check for stable T3 Code releases
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=1h
+RandomizedDelaySec=2min
+[Install]
+WantedBy=timers.target
+''')
     put('usr/local/bin/code-swarm-config-update', (source / 'product/code-swarm-config-update').read_text(), 0o755)
     put('usr/share/code-swarm/codeswarm_space_env.sh', (source / 'product/codeswarm_space_env.sh').read_text(), 0o644)
     for name in ('code-swarm-remote-helper', 'code-swarm-update-helper', 'code-swarm-name-helper', 'code-swarm-agent-mode-helper', 'code-swarm-settings-admin'):
@@ -201,7 +227,11 @@ Exec=/usr/local/bin/code-swarm-desktop-setup
 Categories=Settings;Network;
 Terminal=false
 ''')
-    for name in ('server.py', 'index.html', 'offline-inventory.html', 'static/app.js', 'static/state.js', 'static/index.html', 'static/style.css'):
+    put('usr/local/bin/code-swarm-mcp', (source / 'product/code-swarm-mcp').read_text(), 0o755)
+    put('usr/share/code-swarm/FLEET-MCP.md', (source / 'docs/FLEET-MCP.md').read_text())
+    for name in ('SKILL.md', 'agents/openai.yaml'):
+        put('usr/share/code-swarm/skills/codeswarm/' + name, (source / 'skills/codeswarm' / name).read_text())
+    for name in ('__init__.py', 'worker.py', 'contract.py', 'mcp.py', 'server.py', 'index.html', 'offline-inventory.html', 'static/app.js', 'static/state.js', 'static/index.html', 'static/style.css'):
         put('usr/share/code-swarm/fleet/' + name, (source / 'fleet' / name).read_text())
     put('usr/share/code-swarm/COMPUTER-NAMES.md', (source / 'docs/COMPUTER-NAMES.md').read_text())
     put('usr/share/code-swarm/UPDATES.md', (source / 'docs/UPDATES.md').read_text())
@@ -213,10 +243,14 @@ Terminal=false
 def configure(source, root):
     destination = root / 'config/includes.chroot'
     payload(source, destination)
-    target = destination / 'etc/systemd/system/timers.target.wants/code-swarm-update-download.timer'
-    target.parent.mkdir(parents=True, exist_ok=True)
-    if not target.is_symlink():
-        target.symlink_to('/usr/lib/systemd/system/code-swarm-update-download.timer')
+    timers = ['code-swarm-update-download.timer']
+    if (destination / 'usr/local/bin/t3').is_symlink():
+        timers.append('code-swarm-t3-update.timer')
+    for timer in timers:
+        target = destination / 'etc/systemd/system/timers.target.wants' / timer
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if not target.is_symlink():
+            target.symlink_to('/usr/lib/systemd/system/' + timer)
 
 if __name__ == '__main__':
     configure(Path('/work'), Path('/work/build'))

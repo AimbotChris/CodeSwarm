@@ -5,6 +5,7 @@ Never downloads unverified 'latest' binaries without an explicit expected SHA-25
 digest and allowlisted HTTPS upstream host.
 """
 import argparse
+import fcntl
 import hashlib
 import inspect
 import json
@@ -21,6 +22,8 @@ import time
 import urllib.parse
 import urllib.request
 
+import codeswarm_t3
+
 ALLOWED_HOSTS = ('github.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com', 'registry.npmjs.org')
 DEFAULT_MEMBERS = {
     'codex': 'bin/codex',
@@ -28,7 +31,7 @@ DEFAULT_MEMBERS = {
     'opencode': 'opencode',
 }
 UPSTREAM_ENDPOINTS = {
-    't3': ('github', 'https://api.github.com/repos/pingdotgg/t3code/releases/latest'),
+    't3': ('github', codeswarm_t3.LATEST),
     'codex': ('github', 'https://api.github.com/repos/openai/codex/releases/latest'),
     'opencode': ('github', 'https://api.github.com/repos/anomalyco/opencode/releases/latest'),
     'claude': ('npm', 'https://registry.npmjs.org/@anthropic-ai/claude-code-linux-x64/latest'),
@@ -71,10 +74,82 @@ def safe_extract(archive, destination):
 
 
 def load_manifest(root=Path('/')):
-    for p in (root / 'usr/share/code-swarm/toolchain.json', Path(__file__).resolve().parents[1] / 'config/toolchain.json'):
-        if p.is_file():
-            return json.loads(p.read_text(encoding='utf-8')), p
-    return {'architecture': 'amd64', 'inputs': []}, root / 'usr/share/code-swarm/toolchain.json'
+    p = root / 'usr/share/code-swarm/toolchain.json'
+    if not p.is_file():
+        return {'architecture': 'amd64', 'inputs': []}, p
+    manifest = json.loads(p.read_text(encoding='utf-8'))
+    # The image manifest stays immutable. Read the receipt selected by the same
+    # atomic symlink as the executable, even after a power loss during an update.
+    tree = managed_t3_tree(root)
+    for item in manifest['inputs']:
+        if item['name'] != 't3':
+            continue
+        if tree and (tree / '.codeswarm-t3.json').is_file():
+            item.update(json.loads((tree / '.codeswarm-t3.json').read_text()))
+        elif not tree or tree.name != 't3':
+            item.update(version='unknown', sha256='', file=None, url=None, member=None)
+    return manifest, p
+
+
+def managed_t3_tree(root):
+    link = root / 'usr/local/bin/t3'
+    if not link.is_symlink() or not link.is_file():
+        return None
+    tools = (root / 'opt/code-swarm/tools').resolve()
+    target = link.resolve()
+    if not target.is_relative_to(tools) or target.name != 't3':
+        return None
+    name = target.relative_to(tools).parts[0]
+    return tools / name if name == 't3' or name.startswith('t3-') else None
+
+
+def prune_t3(previous, current, proc=Path('/proc')):
+    """Keep the shipped tree, manual installs, previous release and running servers."""
+    if not current or not (proc / 'self/exe').exists():
+        return
+    live = set()
+    for link in proc.glob('[0-9]*/exe'):
+        try:
+            live.add(link.readlink())
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return  # Incomplete visibility. Leave all trees alone.
+    for tree in current.parent.glob('t3-v*'):
+        if tree in (previous, current) or tree.is_symlink() or any(p.is_relative_to(tree) for p in live):
+            continue
+        receipt = tree / '.codeswarm-t3.json'
+        if receipt.is_file() and json.loads(receipt.read_text()).get('automatic') is True:
+            shutil.rmtree(tree, ignore_errors=True)
+
+
+def sync_t3(root=Path('/')):
+    manifest, _ = load_manifest(root)
+    items = {item['name']: item for item in manifest['inputs']}
+    previous = managed_t3_tree(root)
+    if not previous or 't3' not in items or manifest['architecture'] != 'amd64':
+        return {'skipped': 'No managed T3 installation.'}
+    current = items['t3']
+    if current['version'] == 'unknown':
+        return {'skipped': 'Unknown locally installed T3 version.'}
+    latest = codeswarm_t3.latest()
+    tag = latest['version']
+    if codeswarm_t3.version_number(tag) < codeswarm_t3.version_number(current['version']):
+        raise ValueError('Refusing automatic T3 downgrade.')
+    if current['version'] == tag:
+        if current['sha256'] != latest['sha256']:
+            raise ValueError('The published T3 checksum changed for this version.')
+        return {'current': tag}
+    # A change of license needs review before replacing the shipped notice.
+    url = codeswarm_t3.LICENSE.format(tag)
+    with urllib.request.urlopen(url, timeout=15) as response:
+        digest = hashlib.sha256(response.read(1048576)).hexdigest()
+        if response.geturl() != url or digest != items['t3-license']['sha256']:
+            raise ValueError('T3 license changed. Review the new notice before updating.')
+    result = apply_tool_update('t3', tag, latest['sha256'], url=latest['url'],
+                               member=latest['member'], root=root, automatic=True)
+    prune_t3(previous, managed_t3_tree(root))
+    return result
 
 
 def check_upstream(root=Path('/')):
@@ -86,17 +161,20 @@ def check_upstream(root=Path('/')):
         current = installed.get(tool, 'not-installed')
         latest = 'unavailable'
         try:
-            req = urllib.request.Request(url, headers={'User-Agent': 'CodeSwarm-UpdateCheck/1.0'})
-            with urllib.request.urlopen(req, context=ctx, timeout=6) as r:
-                data = json.loads(r.read(262144).decode('utf-8'))
-            latest = data.get('tag_name', 'unknown') if kind == 'github' else data.get('version', 'unknown')
+            if tool == 't3':
+                latest = codeswarm_t3.latest()['version']
+            else:
+                req = urllib.request.Request(url, headers={'User-Agent': 'CodeSwarm-UpdateCheck/1.0'})
+                with urllib.request.urlopen(req, context=ctx, timeout=6) as r:
+                    data = json.loads(r.read(262144).decode('utf-8'))
+                latest = data.get('tag_name', 'unknown') if kind == 'github' else data.get('version', 'unknown')
         except Exception:
             pass
         rows.append({'tool': tool, 'installed': current, 'latest': latest, 'update_available': latest not in ('unavailable', 'unknown', current)})
     return rows
 
 
-def apply_tool_update(tool, version, expected_sha256, url=None, archive_path=None, member=None, root=Path('/')):
+def apply_tool_update(tool, version, expected_sha256, url=None, archive_path=None, member=None, root=Path('/'), automatic=False):
     if tool not in UPSTREAM_ENDPOINTS:
         raise ValueError('Unsupported tool: ' + str(tool))
     if not re.fullmatch(r'[A-Za-z0-9._+-]{1,64}', version):
@@ -145,6 +223,12 @@ def apply_tool_update(tool, version, expected_sha256, url=None, archive_path=Non
             if not exe.is_file():
                 raise ValueError('Executable missing inside archive: ' + rel_member)
             exe.chmod(0o755)
+            if tool == 't3':
+                # Manual URLs can contain short-lived download credentials.
+                receipt = dict(version=version, sha256=expected, member=str(rel), automatic=automatic,
+                               url=url if automatic else None, file=Path(url).name if automatic else None)
+                with (stage_dest / '.codeswarm-t3.json').open('x') as out:
+                    json.dump(receipt, out)
             stage_dest.chmod(0o755)
 
             bin_dir = root / 'usr/local/bin'
@@ -173,9 +257,10 @@ def apply_tool_update(tool, version, expected_sha256, url=None, archive_path=Non
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     sub = p.add_subparsers(dest='action', required=True)
-    p_st = sub.add_parser('status', help='Show installed pinned tool versions')
+    sub.add_parser('sync-t3', help='Install the latest verified stable T3 for the next launch')
+    p_st = sub.add_parser('status', help='Show installed tool versions')
     p_st.add_argument('--json', action='store_true')
-    p_chk = sub.add_parser('check', help='Check upstream releases against installed pins (read-only)')
+    p_chk = sub.add_parser('check', help='Check upstream releases against installed versions (read-only)')
     p_chk.add_argument('--json', action='store_true')
     p_app = sub.add_parser('apply', help='Download, verify SHA-256, and atomically swap a provider CLI')
     p_app.add_argument('--tool', required=True, choices=sorted(UPSTREAM_ENDPOINTS))
@@ -187,7 +272,15 @@ def main():
     p_app.add_argument('--root', type=Path, default=Path('/'))
     args = p.parse_args()
 
-    if args.action == 'status':
+    if args.action == 'sync-t3' or (args.action == 'apply' and args.tool == 't3' and args.root == Path('/')):
+        if os.geteuid() != 0:
+            raise SystemExit('Run T3 updates with sudo.')
+        # Serialize timer, CLI and Settings updates through the atomic link swap.
+        lock = open('/usr/local/bin/.code-swarm-t3-update.lock', 'a')
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    if args.action == 'sync-t3':
+        print(json.dumps(sync_t3()))
+    elif args.action == 'status':
         manifest, _ = load_manifest()
         items = [i for i in manifest.get('inputs', []) if i.get('kind') == 'tar']
         if args.json:
@@ -202,6 +295,8 @@ def main():
         else:
             for r in rows:
                 flag = 'UPDATE AVAILABLE' if r['update_available'] else 'current'
+                if r['latest'] in ('unavailable', 'unknown'):
+                    flag = 'unknown'
                 print(f'{r["tool"]:10s}  installed={r["installed"]:14s}  latest={r["latest"]:14s}  [{flag}]')
     elif args.action == 'apply':
         if args.root == Path('/') and os.geteuid() != 0:
@@ -214,6 +309,6 @@ def main():
 if __name__ == '__main__':
     try:
         main()
-    except (ValueError, OSError, subprocess.SubprocessError) as exc:
+    except (ValueError, OSError, tarfile.TarError, subprocess.SubprocessError) as exc:
         print(json.dumps({'error': str(exc)}), file=sys.stderr)
         raise SystemExit(1)

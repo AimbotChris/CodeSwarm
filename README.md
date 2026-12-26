@@ -14,6 +14,13 @@ qualification. An earlier private T3 image and the management package have been
 exercised on a user VM; that is not a validated public image release.
 See [validation status](docs/STATUS.md) for what has actually been tested.
 
+## Coordinate computers from your agent
+
+[Install the CodeSwarm fleet MCP and companion skill](docs/FLEET-MCP.md).
+Compare worker capacity, dispatch new T3 tasks into separate worktrees, collect
+results, inspect isolated screens and request maintenance. Worker control is
+off until the owner grants it. The browser console remains read-only.
+
 ## Make your own ISO
 
 ### Option 1: One-click CodeSwarm Studio (recommended)
@@ -58,7 +65,8 @@ CodeSwarm does not host installer images.
 
 - Debian 13 amd64 with a small Openbox/Xorg desktop and local recovery controls.
 - ChatGPT and T3 Code, plus native Codex, Claude Code, and OpenCode CLIs.
-  T3 Code serves this computer on `127.0.0.1:3773`. Pairing uses Tailscale port 8443 so desktop sharing can keep port 443.
+  T3 Code follows the latest stable release. [Verified updates](docs/UPDATES.md#t3-code)
+  take effect on the next server start. T3 serves this computer on `127.0.0.1:3773`. Pairing uses Tailscale port 8443 so desktop sharing can keep port 443.
 - Git, SSH client, ripgrep, build tools, and Debian Node.js/npm.
 - A personal startup choice: any bundled workflow, a terminal, or Home only.
 - Optional Tailscale connectivity and a local, read-only worker console.
@@ -103,7 +111,7 @@ credentials and must never be published.
 
 Crash recovery detects process exits, not hangs or idle work. Fleet status shows
 the ChatGPT process and the T3 server process separately, and neither one means
-the account is signed in or a job is active. Automatic update installation, global job
+the account is signed in or a job is active. Global job
 draining, unattended provider sign-in, and OS rollback are not implemented.
 Pinned third-party tools need separate update review. Linux Computer Use is not
 claimed. Hardware and headless operation still require testing on each model.

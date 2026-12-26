@@ -8,7 +8,7 @@ cd /work
 echo '1/5 Installing signed Debian build prerequisites in the VM'
 apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends live-build loadlin dctrl-tools appstream librsvg2-bin fonts-dejavu-core zsync wget bzip2 fdisk parted apt-utils debootstrap debian-archive-keyring ca-certificates curl xorriso squashfs-tools qemu-utils syslinux-common isolinux grub-pc-bin grub-efi-amd64-bin grub-efi-ia32-bin grub-efi-amd64-signed shim-signed isomd5sum mtools dosfstools file cpio python3 gnupg
-echo '2/5 Fetching pinned official vendor inputs'
+echo '2/5 Fetching verified vendor inputs'
 bash scripts/fetch-vendor.sh
 python3 scripts/toolchain.py fetch
 echo '3/5 Generating fresh image configuration'

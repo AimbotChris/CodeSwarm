@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fetch and stage only the reviewed amd64 inputs in config/toolchain.json."""
+"""Fetch and stage the checksum-verified amd64 inputs in config/toolchain.json."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
@@ -40,6 +40,28 @@ def selected_manifest(source):
     return {**manifest, 'inputs': [item for item in manifest['inputs'] if included(item)]}
 
 
+def resolve_t3(source, manifest, *, refresh):
+    """Only fetch resolves latest. Stage reconstructs exact inputs from the successful fetch."""
+    if not any(i['name'] == 't3' and i.get('version') == 'latest' for i in manifest['inputs']):
+        return None
+    resolver = runpy.run_path(str(source / 'product/codeswarm_t3.py'))
+    lock = source / 'vendor/t3-release.json'
+    if refresh:
+        lock.unlink(missing_ok=True)
+        archive = resolver['latest']()
+    else:
+        if not lock.is_file():
+            raise RuntimeError('Run toolchain.py fetch before staging T3.')
+        data = json.loads(lock.read_text())
+        archive = resolver['archive_input'](data['version'], data['sha256'])
+    for item in manifest['inputs']:
+        if item['name'] == 't3':
+            item.update(archive)
+        elif item['name'] == 't3-license':
+            item.update(version=archive['version'], url=resolver['LICENSE'].format(archive['version']))
+    return archive
+
+
 def _link_or_copy(source_path, destination_path):
     destination_path.unlink(missing_ok=True)
     try:
@@ -51,7 +73,9 @@ def _link_or_copy(source_path, destination_path):
 def fetch(source, cache):
     cache.mkdir(parents=True, exist_ok=True)
     (source / 'vendor').mkdir(exist_ok=True)
-    items = selected_manifest(source)['inputs']
+    manifest = selected_manifest(source)
+    archive = resolve_t3(source, manifest, refresh=True)
+    items = manifest['inputs']
 
     def fetch_one(item):
         path = cache / item['file']
@@ -67,6 +91,8 @@ def fetch(source, cache):
 
     with ThreadPoolExecutor(max_workers=min(4, max(1, len(items)))) as pool:
         list(pool.map(fetch_one, items))
+    if archive:
+        (source / 'vendor/t3-release.json').write_text(json.dumps(archive) + '\n')
 
 
 def extract(archive, destination):
@@ -88,6 +114,7 @@ def stage(source, build):
     manifest = selected_manifest(source)
     if manifest['architecture'] != 'amd64':
         raise RuntimeError('Only amd64 toolchain inputs are qualified')
+    resolve_t3(source, manifest, refresh=False)
     # Validate every input before writing the image tree.
     paths = [(item, verified(source, item)) for item in manifest['inputs']]
     root = build / 'config/includes.chroot'

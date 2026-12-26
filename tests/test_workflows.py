@@ -116,16 +116,6 @@ class ImageTests(unittest.TestCase):
         self.manifest = self.source / 'config/toolchain.json'
         self.manifest.write_text(json.dumps({'architecture': 'amd64', 'inputs': self.items}))
 
-    def test_pinned_t3_archive_is_the_loopback_server(self):
-        manifest = json.loads((ROOT / 'config/toolchain.json').read_text())
-        item = next(entry for entry in manifest['inputs'] if entry['name'] == 't3')
-        self.assertEqual(item['version'], 'v0.1.4')
-        self.assertEqual(item['kind'], 'tar')
-        self.assertEqual(item['sha256'], '8d759aff8b20f06fd2f4d20653b09b3bdffab88dee7752866582005cb4f031b9')
-        self.assertEqual(item['member'], 't3-0.1.4-linux-x64/t3')
-        notice = next(entry for entry in manifest['inputs'] if entry['name'] == 't3-license')
-        self.assertEqual(notice['kind'], 'notice')
-
     def test_tool_executable_path_cannot_escape(self):
         item = next(entry for entry in self.items if entry['name'] == 't3')
         item['member'] = '../escaped'

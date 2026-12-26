@@ -1,0 +1,4 @@
+interface:
+  display_name: "CodeSwarm"
+  short_description: "Choose workers and coordinate CodeSwarm tasks"
+  default_prompt: "Use $codeswarm to suggest how my workers can help with this task."

@@ -86,6 +86,7 @@ product/codeswarm_space_env.sh
 product/code-swarm-settings
 product/code-swarm-settings-admin
 product/code-swarm-update-tools
+product/codeswarm_t3.py
 product/code-swarm-config-update
 product/settings/index.html
 product/settings/app.js
@@ -107,3 +108,11 @@ config/branding/gtkrc
 config/branding/gtk.css
 config/branding/grub-theme.txt
 product/code-swarm-network
+fleet/__init__.py
+fleet/contract.py
+fleet/worker.py
+fleet/mcp.py
+product/code-swarm-mcp
+docs/FLEET-MCP.md
+skills/codeswarm/SKILL.md
+skills/codeswarm/agents/openai.yaml

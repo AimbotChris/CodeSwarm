@@ -66,3 +66,11 @@ Inspect logs with `journalctl --user -u <unit>` and stop cleanly with
   service management; keep the WAN-deny firewall active.
 - **Never install OS updates unattended** — follow `UPDATE-PROTOCOL.md` and
   require explicit owner approval before applying packages or restarting services.
+
+## 5. Fleet access
+
+For CodeSwarm fleet requests, use the companion skill at
+`/usr/share/code-swarm/skills/codeswarm/SKILL.md` with the connected codeswarm MCP.
+Use read-only checks for suggestions. Never read, share or modify worker keys,
+controller pairings or journals under `~/.config/code-swarm/{mcp,fleet-worker}`.
+The worker owner handles local enablement and maintenance approval.

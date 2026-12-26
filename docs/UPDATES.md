@@ -12,15 +12,39 @@ use the same package name. No ISO or new VM is needed for these management updat
   `/var/backups/code-swarm-management/initial` before dpkg takes ownership.
 - Remote access stays off until the installed owner approves it. Existing manual
   sharing is not silently migrated. Its original nginx configuration is retained.
-- Package installation enables daily **check and download** only. No unattended
-  installation or reboot. New images enable the same download timer.
+- The daily APT timer checks and downloads packages only. The separate T3 timer
+  prepares new stable releases. Neither timer reboots the computer.
 - Home → **Check and install updates** opens normal, authenticated APT maintenance.
   Installation requires an explicit maintenance acknowledgement and APT confirmation.
   Packages can restart services: save work and stop jobs first, preferably with a
   local console available. There is no reliable all-provider idle detector.
-- APT retains Debian and existing vendor repositories. Tools staged under
-  `/opt/code-swarm/tools` are not upgraded by this first package. They need separate
-  reviewed packages; do not claim that `apt upgrade` updates every provider CLI.
+- APT retains Debian and existing vendor repositories. Provider CLI upgrades
+  still require separate review.
+
+## T3 Code
+
+New images resolve the latest stable Linux x64 server when fetching build inputs.
+The image and management package enable `code-swarm-t3-update.timer` for managed
+T3 installations. It checks shortly after boot and hourly with up to two minutes
+of jitter. A computer built without T3 stays without it.
+
+The updater checks the official GitHub release asset SHA-256 and the tagged
+license against the reviewed notice hash. It extracts the full archive and
+atomically switches `/usr/local/bin/t3`. Missing metadata, a changed license,
+checksum failure or an older release leaves the installed version in place.
+It keeps the image tree, previous release and running server trees. The timer
+never restarts a session. Save work and check active jobs before intentionally
+restarting the user service. A newer CLI on disk can coexist with an older
+running server.
+
+- Inspect the version selected for the next launch with `code-swarm update-tools status`.
+- Check now with `sudo systemctl start code-swarm-t3-update.service` and inspect
+  `journalctl -u code-swarm-t3-update.service`.
+- Pause checks with `sudo systemctl disable --now code-swarm-t3-update.timer`.
+  Resume with `sudo systemctl enable --now code-swarm-t3-update.timer`.
+
+The original build record stays in `/usr/share/code-swarm/toolchain.json`.
+Verify actual client and server compatibility before a [handoff](HANDOFF.md).
 
 ## Build the migration package
 
