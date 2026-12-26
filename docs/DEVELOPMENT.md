@@ -106,3 +106,9 @@ The live-build recipe uses `--build-with-chroot true`. Debian 13 live-build
 prepares a separate installer chroot for DNS setup and offline package indexes;
 disabling it breaks the installer stage on current trixie live-build. This chroot
 still runs only inside the dedicated builder VM.
+
+## Handoff and signed channel labs
+
+See [native T3 smoke and synthetic Workers preview](HANDOFF.md) and
+[disposable APT rehearsal](CHANNEL-LAB.md). The latter is deliberately outside
+unit discovery and must only run inside a fresh, snapshotted lab VM.

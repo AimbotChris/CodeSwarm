@@ -109,6 +109,7 @@ working-tree/history source audits and diff whitespace checks passed. The 0.3.1
 Debian management package built successfully. This does not constitute a new ISO
 build or deployment of 0.3.1 to the existing worker.
 
+<<<<<<< HEAD
 ## Dark desktop redesign (2026-11-03)
 
 The source now includes a T3-inspired native dark Home with large controls,
@@ -170,6 +171,17 @@ the broader local run had 137 passing tests, one platform skip and one module
 import failure because macOS lacks Debian's python3-apt. No Debian full-suite or
 new native-window rendering pass is claimed for this change.
 
+## Handoff and test channel — 2026-12-17
+
+- [Compatibility, native CLI smoke and pilot gates](HANDOFF.md). The pinned
+  v0.1.4 CLI read a synthetic project from its same-version loopback server.
+  No cross-machine move on this pin. Workers shows known blockers and leaves
+  unobserved activity unknown. No remote job or provider sign-in was tested.
+- [Signed channel rehearsal](CHANNEL-LAB.md). A disposable Debian 13 amd64 VM
+  passed migration, download-only, upgrade, rejection and interrupted-package
+  recovery tests with synthetic worker fixtures. No production channel,
+  live remote reconnect, installed-worker update or physical test.
+
 ## Baked enrollment bundle v2, Agent Mode, virtual screens & Settings UI (2026-12-25)
 
 Source now includes:
@@ -177,16 +189,18 @@ Source now includes:
   `builder/personalize.py` with `REVOKE.md`, installer hook `code-swarm-enrollment.sh`,
   and manifest-driven `builder/firstboot.py` with per-item claims, immediate secret
   deletion, and T3 pairing hand-back).
+- Local web onboarding studio (`builder/onboard.py`, `builder/ui/`, `./setup.sh`,
+  `Setup CodeSwarm.command`, `setup.bat`) and interactive external-only USB flasher.
 - Opt-in owner-approved Agent Mode (`code-swarm-agent-mode`, `code-swarm-agent-mode-helper`,
   `config/nftables/code-swarm-agent.nft`, `scripts/configure-agent.py`) and on-box
   `config/on-box/AGENTS.md`.
-- Unified `code-swarm` CLI (`info`, `doctor`, `doctor --share`, `guide`), append-only
-  `/var/lib/code-swarm/history.jsonl`, `docs/KNOWN-CATCHES.md`, and 30-day Tailscale
-  key-expiry warnings in both `code-swarm doctor` and the Fleet console.
+- Unified `code-swarm` CLI (`info`, `doctor`, `doctor --share`, `guide`, `update-tools`),
+  append-only `/var/lib/code-swarm/history.jsonl`, `docs/KNOWN-CATCHES.md`, and 30-day
+  Tailscale key-expiry warnings in both `code-swarm doctor` and the Fleet console.
 - Per-session virtual displays (`code-swarm-spaced`, `code-swarm-space`,
   `code-swarm-desktop-mcp`) and the `code-swarm-update-helper` active-screen guardrail.
-- Per-box **CodeSwarm Settings** web UI (`code-swarm-settings`, `/settings/` behind
-  existing nginx Basic Auth) and three-way config-layer update helper
+- Per-box **CodeSwarm Settings** web UI (`code-swarm-settings`, `code-swarm-settings-admin`,
+  `/settings/` behind existing nginx Basic Auth) and three-way config-layer update helper
   (`code-swarm-config-update`, `docs/UPDATE-PROTOCOL.md`).
 
 Validation scope: source-only synthetic unit tests (Python 3.11 + Python 3.9), all
