@@ -109,7 +109,6 @@ working-tree/history source audits and diff whitespace checks passed. The 0.3.1
 Debian management package built successfully. This does not constitute a new ISO
 build or deployment of 0.3.1 to the existing worker.
 
-<<<<<<< HEAD
 ## Dark desktop redesign (2026-11-03)
 
 The source now includes a T3-inspired native dark Home with large controls,
@@ -203,8 +202,17 @@ Source now includes:
   `/settings/` behind existing nginx Basic Auth) and three-way config-layer update helper
   (`code-swarm-config-update`, `docs/UPDATE-PROTOCOL.md`).
 
-Validation scope: source-only synthetic unit tests (Python 3.11 + Python 3.9), all
-three JavaScript suites, shell/Python syntax checks, and working-tree + history
-source audits. No fresh Debian ISO build, VM boot/install pilot, real provider
-credential test (including Codex device-auth mint refresh), live `nftables` ruleset
-load, live Xvfb screenshot test, or physical hardware qualification is claimed yet.
+### PR 3 verification
+
+A disposable Debian 13 amd64 VM passed the Python and Node suites and native
+Home smoke test. The management package built there. The generated nginx
+site served Settings with Basic Auth, CSRF and a working sharing-off gate.
+The user manager activated a private socket with a synthetic responder.
+Separate checks exercised sudo input framing, repeated firewall loading in an
+isolated network namespace, APT configuration merging, NetworkManager keyfile
+decoding and a real Xvfb screenshot, drag and authenticated loopback VNC listener.
+
+Installer tests use synthetic block inventories and debconf responses. Full ISO
+builds, BIOS/UEFI installations, real-account enrollment and PAM interactions,
+unattended upgrade transactions, Docker and Tailscale coexistence, physical USB
+writes and hardware qualification still require separate acceptance tests.

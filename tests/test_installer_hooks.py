@@ -39,5 +39,85 @@ class InstallerHookTests(unittest.TestCase):
     def test_success_runs_both_hooks_and_creates_marker(self):
         self.assertEqual(self.run_chain(0), (0, ['first', 'second'], True))
 
+
+
+class UnattendedInstallTests(unittest.TestCase):
+    """Exercise shipped shell decisions on ordinary files. Never invoke partman."""
+    def simulate(self, disks, *, bus='pci/ata1/host0', removable='0', card='SD',
+                 opt_in=True, bundle=True, second=None):
+        import io
+        import json
+        import tarfile
+        import shutil
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            if bundle:
+                data = json.dumps(dict(username='alice', password_hash='$6$synthetic$example',
+                                       unattended_single_disk=opt_in), indent=2).encode()
+                with tarfile.open(root / 'test.tar', 'w') as tar:
+                    member = tarfile.TarInfo('identity.json')
+                    member.size = len(data)
+                    tar.addfile(member, io.BytesIO(data))
+            for dev in disks:
+                name = dev.split('/')[-1]
+                (root / 'dev').mkdir(exist_ok=True)
+                (root / 'dev' / name).touch()
+                path = root / bus / name
+                (path / 'device').mkdir(parents=True, exist_ok=True)
+                (path / 'device/type').write_text(card)
+                (path / 'removable').write_text(removable)
+                (path / 'ro').write_text('0')
+                (path / 'dev').write_text('8:0')
+                (root / 'block').mkdir(exist_ok=True)
+                (root / 'block' / name).symlink_to(path)
+            hooks = CONFIG.parent
+            early = (hooks / 'code-swarm-prepare.sh').read_text().split('# Personalized ISO')[1]
+            early = early[early.index('BUNDLE='):]
+            late = (hooks / 'code-swarm-disks.sh').read_text().split("info=''")[0]
+            shell = r'''
+set -eu
+db_set() { printf 'SET %s %s\n' "$1" "$2"; }
+db_fset() { :; }
+logger() { :; }
+list-devices() {
+ if [ -f seen ]; then printf '%s\n' "$SECOND"; else touch seen; printf '%s\n' "$FIRST"; fi
+}
+''' + early + '\n' + late
+            shell = (shell.replace('. /usr/share/debconf/confmodule', ':')
+                     .replace('/cdrom/code-swarm-enrollment.tar', 'test.tar')
+                     .replace('/run/code-swarm-single-disk', 'approved')
+                     .replace('list-devices', 'list_devices')
+                     .replace('/sys/class/block/', 'block/')
+                     .replace('[ -b "$disk" ]', '[ -f ".$disk" ]'))
+            cmd = ['busybox', 'sh'] if shutil.which('busybox') else ['/bin/sh']
+            return subprocess.check_output(cmd, input=shell, cwd=root, text=True,
+                                           env=dict(os.environ, FIRST='\n'.join(disks),
+                                                    SECOND='\n'.join(disks if second is None else second)))
+
+    def test_public_and_opt_out(self):
+        self.assertEqual(self.simulate(['/dev/sda'], bundle=False), '')
+        output = self.simulate(['/dev/sda'], opt_in=False)
+        self.assertIn('SET passwd/user-password-crypted $6$synthetic$example', output)
+        self.assertNotIn('partman', output)
+
+    def test_internal_evidence_required_twice(self):
+        for name, bus, card in [('sda', 'pci/ata1/host0', ''), ('nvme0n1', 'pci/nvme/nvme0', ''),
+                                ('mmcblk0', 'pci/mmc_host/mmc0', 'MMC')]:
+            with self.subTest(name=name):
+                output = self.simulate(['/dev/' + name], bus=bus, card=card)
+                self.assertIn('SET partman-auto/disk /dev/' + name, output)
+                self.assertIn('SET partman/confirm true', output)
+
+    def test_ambiguous_removable_and_changed_inventories_stay_interactive(self):
+        for devices, options in [
+            ([], {}), (['/dev/sda', '/dev/sdb'], {}), (['/dev/sda'], {'second': []}),
+            (['/dev/sda'], {'removable': '1'}), (['/dev/sdb'], {'bus': 'pci/usb1/host0'}),
+            (['/dev/mmcblk0'], {'bus': 'pci/mmc_host/mmc0'}), (['/dev/sda'], {'bus': 'unknown'}),
+            (['/dev/nvme0n1'], {'bus': 'pci/usb2/nvme/nvme0'}),
+        ]:
+            with self.subTest(devices=devices, options=options):
+                self.assertNotIn('partman', self.simulate(devices, **options))
+
+
 if __name__ == '__main__':
     unittest.main()

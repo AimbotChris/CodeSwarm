@@ -1,8 +1,7 @@
 #!/usr/bin/python3 -I
 """Owner-approved Agent Mode (unattended resilience, tuning, and WAN-deny firewall).
 
-Never enabled silently. Local password auth, locked root, passworded sudo, and
-encrypted keyrings remain unchanged.
+Never enabled silently. Agent Mode includes owner passwordless sudo.
 """
 import fcntl
 import glob
@@ -10,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import pwd
+import re
 import subprocess
 import sys
 import time
@@ -17,7 +17,7 @@ import time
 FLAG = Path('/etc/code-swarm/agent-mode')
 SLEEP_DROPIN = Path('/etc/systemd/sleep.conf.d/50-code-swarm-agent.conf')
 SYSCTL_DROPIN = Path('/etc/sysctl.d/60-code-swarm-agent.conf')
-SECURITY_APT_CONF = Path('/etc/apt/apt.conf.d/51codeswarm-security-only')
+SECURITY_APT_CONF = Path('/etc/apt/apt.conf.d/99codeswarm-security-only')
 SUDOERS_DROPIN = Path('/etc/sudoers.d/20-code-swarm-agent')
 FIREWALL_RULES = Path('/etc/code-swarm/nftables/code-swarm-agent.nft')
 OPEN_PORTS_DIR = Path('/etc/code-swarm/open-ports.d')
@@ -25,12 +25,16 @@ HISTORY = Path('/var/lib/code-swarm/history.jsonl')
 USER_BOOT_UNITS = ('code-swarm-t3.service', 'code-swarm-settings.service', 'code-swarm-spaced.service')
 
 SECURITY_APT_CONTENT = """// CodeSwarm Agent Mode: Debian security-only unattended updates (no auto-reboot, no removals).
+APT::Periodic::Enable "1";
 APT::Periodic::Update-Package-Lists "1";
 APT::Periodic::Unattended-Upgrade "1";
-Unattended-Upgrade::Allowed-Origins {
-    "${distro_id}:${distro_codename}-security";
+#clear Unattended-Upgrade::Allowed-Origins;
+#clear Unattended-Upgrade::Origins-Pattern;
+Unattended-Upgrade::Origins-Pattern {
+    "origin=Debian,codename=${distro_codename}-security,label=Debian-Security";
 };
 Unattended-Upgrade::Automatic-Reboot "false";
+Unattended-Upgrade::Remove-Unused-Kernel-Packages "false";
 Unattended-Upgrade::Remove-Unused-Dependencies "false";
 Unattended-Upgrade::Remove-New-Unused-Dependencies "false";
 """
@@ -103,31 +107,40 @@ def owner():
 
 def read_status():
     enabled = FLAG.is_file()
-    firewall_active = False
+    firewall_active = None
     try:
         r = subprocess.run(['/usr/sbin/nft', 'list', 'table', 'inet', 'codeswarm_agent'],
                            capture_output=True, timeout=5)
-        firewall_active = r.returncode == 0
+        firewall_active = True if r.returncode == 0 else (False if os.geteuid() == 0 else None)
     except (OSError, subprocess.SubprocessError):
         pass
+    try:
+        grant = FLAG.with_name('passwordless-owner').read_text().strip()
+        passwordless = bool(grant) and (os.geteuid() == 0 or pwd.getpwuid(os.getuid()).pw_name == grant)
+    except FileNotFoundError:
+        passwordless = False
+    except (OSError, KeyError, ValueError):
+        passwordless = None
     return {
         'enabled': enabled,
         'sleep_disabled': SLEEP_DROPIN.is_file(),
         'sysctl_tuned': SYSCTL_DROPIN.is_file(),
         'security_updates': SECURITY_APT_CONF.is_file(),
-        'passwordless_sudo': SUDOERS_DROPIN.is_file(),
+        'passwordless_sudo': passwordless,
         'firewall_active': firewall_active,
         'message': (
             'Agent Mode is ON: passwordless sudo for autonomous agents, sleep disabled, '
             'performance governor, auto-reboot on panic, boot-time T3/Settings/Screens linger, '
-            'Debian security-only patches (no reboot), raised inotify/sandbox limits, and WAN-deny firewall active.'
+            'Debian security-only patches (no reboot), raised inotify/sandbox limits and WAN-deny firewall configured.'
             if enabled else
-            'Agent Mode is OFF: standard workstation sleep, passworded sudo, and manual session startup.'
+            'Agent Mode is OFF: standard workstation sleep and manual session startup.'
         ),
     }
 
 
 def install_passwordless_sudo(username):
+    if username == 'root' or not re.fullmatch(r'[a-z_][a-z0-9_-]{0,31}', username):
+        raise ValueError('Invalid owner account.')
     content = (
         '# CodeSwarm Agent Mode: passwordless sudo for autonomous agent workflows.\n'
         f'{username} ALL=(ALL:ALL) NOPASSWD: ALL\n'
@@ -141,76 +154,88 @@ def install_passwordless_sudo(username):
             stream.flush()
             os.fsync(stream.fileno())
         os.chmod(tmp, 0o440)
-        visudo = Path('/usr/sbin/visudo')
-        if visudo.is_file():
-            check = subprocess.run([str(visudo), '-cf', str(tmp)], capture_output=True, text=True, timeout=10)
-            if check.returncode != 0:
-                raise ValueError('Generated sudoers drop-in failed visudo validation.')
+        check = subprocess.run(['/usr/sbin/visudo', '-cf', str(tmp)], capture_output=True, text=True, timeout=10)
+        if check.returncode != 0:
+            raise ValueError('Generated sudoers drop-in failed visudo validation.')
         tmp.replace(SUDOERS_DROPIN)
-        os.chmod(SUDOERS_DROPIN, 0o440)
+        try:
+            write_atomic(FLAG.with_name('passwordless-owner'), username + '\n', 0o644)
+        except BaseException:
+            SUDOERS_DROPIN.unlink(missing_ok=True)
+            raise
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise
 
 
+def required(*cmd):
+    result = subprocess.run(list(cmd), capture_output=True, timeout=30)
+    if result.returncode:
+        raise RuntimeError('Could not apply ' + ' '.join(cmd[:3]))
+
+
 def _configure_user_boot_units(account, enable_units=True):
-    home = Path(account.pw_dir)
-    wants = home / '.config/systemd/user/default.target.wants'
-    uid = getattr(account, 'pw_uid', None)
-    gid = getattr(account, 'pw_gid', None)
+    # Have the owner manager maintain its own wants directory.
+    cmd = ['/usr/sbin/runuser', '-u', account.pw_name, '--', '/usr/bin/env',
+           f'XDG_RUNTIME_DIR=/run/user/{account.pw_uid}', '/usr/bin/systemctl', '--user']
+    units = [unit for unit in USER_BOOT_UNITS
+             if unit != 'code-swarm-t3.service' or Path('/etc/systemd/user/code-swarm-t3.service').exists()]
     if enable_units:
-        wants.mkdir(parents=True, exist_ok=True)
-        for p in (home / '.config', home / '.config/systemd', home / '.config/systemd/user', wants):
-            if uid is not None and gid is not None:
-                try:
-                    os.chown(p, uid, gid)
-                except OSError:
-                    pass
-        for unit in USER_BOOT_UNITS:
-            link = wants / unit
-            target = Path('/etc/systemd/user') / unit
-            if not link.exists() and not link.is_symlink():
-                try:
-                    link.symlink_to(target)
-                except OSError:
-                    pass
+        required(*cmd, 'add-wants', 'default.target', *units)
+        required(*cmd, 'start', *units)
     else:
-        for unit in USER_BOOT_UNITS:
-            (wants / unit).unlink(missing_ok=True)
+        subprocess.run([*cmd, 'disable', *units], check=False, capture_output=True, timeout=15)
 
 
 def enable(account):
-    write_atomic(SLEEP_DROPIN, SLEEP_CONTENT, 0o644)
-    write_atomic(SYSCTL_DROPIN, SYSCTL_CONTENT, 0o644)
-    write_atomic(SECURITY_APT_CONF, SECURITY_APT_CONTENT, 0o644)
-    install_passwordless_sudo(account.pw_name)
+    if not FIREWALL_RULES.is_file():
+        raise ValueError('Agent Mode requires the packaged firewall rules.')
     OPEN_PORTS_DIR.mkdir(mode=0o755, parents=True, exist_ok=True)
-    subprocess.run(['/usr/sbin/sysctl', '--system'], check=False, capture_output=True, timeout=20)
-    set_performance_governor()
-    _configure_user_boot_units(account, enable_units=True)
-    subprocess.run(['/usr/bin/loginctl', 'enable-linger', account.pw_name], check=False, capture_output=True, timeout=15)
-    subprocess.run(['/usr/bin/systemctl', 'unmask', 'apt-daily-upgrade.service', 'apt-daily-upgrade.timer'],
-                   check=False, capture_output=True, timeout=15)
-    subprocess.run(['/usr/bin/systemctl', 'enable', '--now', 'code-swarm-agent-tuning.service', 'apt-daily-upgrade.timer'],
-                   check=False, capture_output=True, timeout=15)
-    if FIREWALL_RULES.is_file():
-        check = subprocess.run(['/usr/sbin/nft', '-c', '-f', str(FIREWALL_RULES)],
-                               capture_output=True, timeout=15)
-        if check.returncode == 0:
-            subprocess.run(['/usr/sbin/nft', '-f', str(FIREWALL_RULES)], check=False, capture_output=True, timeout=15)
-            subprocess.run(['/usr/bin/systemctl', 'enable', '--now', 'code-swarm-firewall.service'],
-                           check=False, capture_output=True, timeout=15)
-    write_atomic(FLAG, json.dumps({'enabled': True, 'owner': account.pw_name, 'updated_at': time.time()}) + '\n', 0o644)
+    required('/usr/sbin/nft', '-c', '-f', str(FIREWALL_RULES))
+    required('/usr/bin/dpkg-query', '-W', 'unattended-upgrades')
+    if FLAG.is_file():
+        if json.loads(FLAG.read_text()).get('owner') != account.pw_name:
+            raise ValueError('Agent Mode belongs to another account.')
+        required('/usr/bin/systemctl', 'is-active', '--quiet', 'code-swarm-firewall.service')
+        required('/usr/sbin/nft', 'list', 'table', 'inet', 'codeswarm_agent')
+        return read_status()
+    grant = FLAG.with_name('passwordless-owner')
+    standalone = grant.read_text().strip() if grant.exists() else None
+    if standalone and standalone != account.pw_name:
+        raise ValueError('Existing sudo grant belongs to another account.')
+    try:
+        required('/usr/bin/systemctl', 'enable', '--now', 'code-swarm-firewall.service')
+        required('/usr/bin/systemctl', 'is-active', '--quiet', 'code-swarm-firewall.service')
+        required('/usr/sbin/nft', 'list', 'table', 'inet', 'codeswarm_agent')
+        write_atomic(SLEEP_DROPIN, SLEEP_CONTENT, 0o644)
+        write_atomic(SYSCTL_DROPIN, SYSCTL_CONTENT, 0o644)
+        write_atomic(SECURITY_APT_CONF, SECURITY_APT_CONTENT, 0o644)
+        required('/usr/sbin/sysctl', '--system')
+        set_performance_governor()
+        required('/usr/bin/loginctl', 'enable-linger', account.pw_name)
+        required('/usr/bin/systemctl', 'start', f'user@{account.pw_uid}.service')
+        _configure_user_boot_units(account)
+        required('/usr/bin/systemctl', 'unmask', 'apt-daily-upgrade.service', 'apt-daily-upgrade.timer')
+        required('/usr/bin/systemctl', 'enable', '--now', 'apt-daily-upgrade.timer')
+        required('/usr/bin/systemctl', 'enable', 'code-swarm-agent-tuning.service')
+        install_passwordless_sudo(account.pw_name)
+        write_atomic(FLAG, json.dumps({'enabled': True, 'owner': account.pw_name, 'updated_at': time.time()}) + '\n', 0o644)
+    except BaseException:
+        disable(account)
+        if standalone:
+            install_passwordless_sudo(standalone)
+        raise
     append_history('enable', account.pw_name)
     return read_status()
 
 
 def disable(account):
+    SUDOERS_DROPIN.unlink(missing_ok=True)
+    FLAG.with_name('passwordless-owner').unlink(missing_ok=True)
     FLAG.unlink(missing_ok=True)
     SLEEP_DROPIN.unlink(missing_ok=True)
     SYSCTL_DROPIN.unlink(missing_ok=True)
     SECURITY_APT_CONF.unlink(missing_ok=True)
-    SUDOERS_DROPIN.unlink(missing_ok=True)
     _configure_user_boot_units(account, enable_units=False)
     subprocess.run(['/usr/sbin/sysctl', '--system'], check=False, capture_output=True, timeout=20)
     subprocess.run(['/usr/bin/systemctl', 'disable', '--now', 'code-swarm-agent-tuning.service', 'apt-daily-upgrade.timer'],
@@ -225,7 +250,7 @@ def disable(account):
 
 
 def main():
-    if len(sys.argv) != 2 or sys.argv[1] not in ('enable', 'disable', 'status', 'apply-boot'):
+    if len(sys.argv) != 2 or sys.argv[1] not in ('enable', 'disable', 'status', 'apply-boot', 'grant-sudo'):
         raise ValueError('Usage: code-swarm-agent-mode-helper [enable|disable|status|apply-boot]')
     action = sys.argv[1]
     if action == 'status':
@@ -240,13 +265,17 @@ def main():
     with open('/run/code-swarm-agent-mode.lock', 'w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         account = owner()
-        result = enable(account) if action == 'enable' else disable(account)
+        if action == 'grant-sudo':
+            install_passwordless_sudo(account.pw_name)
+            result = read_status()
+        else:
+            result = enable(account) if action == 'enable' else disable(account)
         print(json.dumps(result))
 
 
 if __name__ == '__main__':
     try:
         main()
-    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+    except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as error:
         print(json.dumps({'enabled': FLAG.is_file(), 'message': 'Agent Mode update failed: ' + str(error)}))
         sys.exit(1)

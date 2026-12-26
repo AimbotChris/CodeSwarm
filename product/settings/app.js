@@ -108,7 +108,7 @@ function render() {
 
   // Agent mode & screens
   $('agent-mode-status').textContent = state.agent_mode?.enabled
-    ? 'Agent Mode is ON (sleep off, performance governor, panic auto-reboot, boot linger, WAN-deny firewall).'
+    ? 'Agent Mode is ON (passwordless sudo, sleep off, performance governor, panic auto-reboot, boot linger, WAN-deny firewall).'
     : 'Agent Mode is OFF (standard workstation defaults).';
 
   const screens = $('screens-list');
@@ -122,7 +122,7 @@ function render() {
       watch.onclick = async () => {
         try {
           const r = await postJson('api/screens/watch', { id: s.id, takeover: false });
-          notify(`Watch bridge active on 127.0.0.1:${r.space.vnc_port} (read-only).`);
+          notify(`Watch bridge active on 127.0.0.1:${r.space.vnc_port} (read-only). Use ${r.space.vnc_password_file} with your local VNC viewer.`);
           await load();
         } catch (e) { notify(e.message); }
       };
@@ -221,7 +221,7 @@ async function runAdmin(passEl, payload, successMsg) {
   } catch (e) { notify(e.message); return null; }
 }
 
-$('enable-agent-mode').onclick = () => runAdmin($('agent-admin-pass'), { action: 'agent-mode', mode: 'enable' }, 'Agent Mode enabled.');
+$('enable-agent-mode').onclick = () => confirm('Enable Agent Mode and grant this account unrestricted passwordless sudo?') && runAdmin($('agent-admin-pass'), { action: 'agent-mode', mode: 'enable' }, 'Agent Mode enabled.');
 $('disable-agent-mode').onclick = () => runAdmin($('agent-admin-pass'), { action: 'agent-mode', mode: 'disable' }, 'Agent Mode disabled.');
 $('save-name').onclick = () => runAdmin($('name-admin-pass'), { action: 'computer-name', name: $('computer-name-input').value }, 'Computer name saved.');
 

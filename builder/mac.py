@@ -214,8 +214,11 @@ def personalize(output, bundle=None):
     finally:
         command(['limactl', 'stop', VM])
 
-def list_external_usb_disks(plist_bytes=None):
-    """Return ONLY external physical whole disks on macOS (never internal system disks)."""
+def list_external_usb_disks(plist_bytes=None, info_for=None):
+    """Require positive removable USB evidence in addition to diskutil's physical filter."""
+    if info_for is None:
+        def info_for(dev):
+            return plistlib.loads(command(['diskutil', 'info', '-plist', '/dev/' + dev], capture_output=True).stdout)
     if plist_bytes is None:
         plist_bytes = command(['diskutil', 'list', '-plist', 'external', 'physical'], capture_output=True).stdout
     parsed = plistlib.loads(plist_bytes)
@@ -224,14 +227,22 @@ def list_external_usb_disks(plist_bytes=None):
         dev_id = entry.get('DeviceIdentifier', '')
         if not re.fullmatch(r'disk\d+', dev_id):
             continue
+        info = info_for(dev_id)
         size = int(entry.get('Size', 0))
-        disks.append({'id': dev_id, 'size_gib': round(size / GIB, 1), 'size_bytes': size})
+        if (info.get('DeviceIdentifier') != dev_id or info.get('Whole') is not True
+                or info.get('Internal') is not False or info.get('RemovableMedia') is not True
+                or info.get('BusProtocol') != 'USB' or info.get('VirtualOrPhysical') != 'Physical'
+                or not info.get('DeviceTreePath') or size <= 0 or size != info.get('TotalSize')):
+            continue
+        disks.append({'id': dev_id, 'size_gib': round(size / GIB, 1), 'size_bytes': size,
+                      'device_path': info['DeviceTreePath'], 'media': info.get('MediaName'),
+                      'uuid': info.get('DiskUUID')})
     return disks
 
 
 def flash_usb(iso_path):
     architecture()
-    iso = Path(iso_path).expanduser().resolve()
+    iso = Path(iso_path).expanduser().absolute()
     if not iso.is_file() or iso.is_symlink():
         raise RuntimeError('ISO file not found: ' + str(iso))
     disks = list_external_usb_disks()
@@ -240,13 +251,20 @@ def flash_usb(iso_path):
     print('External physical disks (internal system disks are excluded):', flush=True)
     for d in disks:
         print(f"  - {d['id']}  ({d['size_gib']} GiB)", flush=True)
-    allowed = {d['id'] for d in disks}
+    allowed = {d['id']: d for d in disks}
     if not sys.stdin.isatty():
         raise RuntimeError('USB flashing requires an interactive terminal confirmation.')
     choice = input('Type the exact disk ID to ERASE and flash (e.g. disk4), or press Enter to cancel: ').strip()
     if choice not in allowed:
         raise RuntimeError('Cancelled without touching any disk.')
+    if iso.stat().st_size > allowed[choice]['size_bytes']:
+        raise RuntimeError('The ISO is larger than the selected disk.')
+    def revalidate():
+        if allowed[choice] not in list_external_usb_disks():
+            raise RuntimeError('The selected disk changed. Restart disk selection.')
+    revalidate()
     command(['diskutil', 'unmountDisk', '/dev/' + choice])
+    revalidate()
     command(['sudo', 'dd', f'if={iso}', f'of=/dev/r{choice}', 'bs=4m', 'status=progress'])
     command(['diskutil', 'eject', '/dev/' + choice])
     print(f'Flashed {iso.name} to /dev/{choice} and ejected cleanly.', flush=True)

@@ -42,7 +42,7 @@ def payload(source, destination):
     put('usr/lib/systemd/system/code-swarm-agent-tuning.service', '''[Unit]
 Description=Apply approved CodeSwarm Agent Mode CPU performance governor
 ConditionPathExists=/etc/code-swarm/agent-mode
-After=multi-user.target
+After=local-fs.target
 [Service]
 Type=oneshot
 ExecStart=/usr/local/libexec/code-swarm-agent-mode-helper apply-boot
@@ -51,9 +51,8 @@ WantedBy=multi-user.target
 ''')
     put('usr/lib/systemd/system/code-swarm-firewall.service', '''[Unit]
 Description=CodeSwarm Agent Mode WAN-deny nftables firewall
-ConditionPathExists=/etc/code-swarm/agent-mode
-After=network-pre.target
-Before=network.target
+Wants=network-pre.target
+Before=network-pre.target
 [Service]
 Type=oneshot
 RemainAfterExit=yes
@@ -72,8 +71,28 @@ NoNewPrivileges=true
 [Install]
 WantedBy=default.target
 ''')
+    put('etc/systemd/user/code-swarm-settings-admin.socket', '''[Unit]
+Description=Private Settings authorization socket
+PartOf=code-swarm-settings.service
+[Socket]
+ListenStream=%t/code-swarm-settings-admin.sock
+SocketMode=0600
+Accept=yes
+MaxConnections=4
+RemoveOnStop=yes
+''')
+    put('etc/systemd/user/code-swarm-settings-admin@.service', '''[Unit]
+Description=Authorize one CodeSwarm Settings operation
+[Service]
+ExecStart=/usr/local/libexec/code-swarm-settings-admin --broker
+StandardInput=socket
+StandardOutput=socket
+RuntimeMaxSec=630
+''')
     put('etc/systemd/user/code-swarm-settings.service', '''[Unit]
 Description=Per-box CodeSwarm Settings web app (loopback only)
+Requires=code-swarm-settings-admin.socket
+After=code-swarm-settings-admin.socket
 [Service]
 ExecStart=/usr/local/bin/code-swarm-settings
 Restart=on-failure
@@ -130,10 +149,11 @@ WantedBy=timers.target
  location /desktop/ { alias /usr/share/code-swarm/desktop/; types { text/html html; text/css css; text/javascript js mjs; } }
  location = /settings { return 302 /settings/; }
  location /settings/ {
+  if (!-f /etc/codex-remote/enabled) { return 403; }
   proxy_pass http://127.0.0.1:8766/settings/;
   proxy_set_header Host $http_host;
   proxy_connect_timeout 2s;
-  proxy_read_timeout 10s;
+  proxy_read_timeout 635s;
  }
  location = /desktop-credentials { alias /etc/codex-remote/desktop-credentials.json; default_type application/json; }
  location = /code-swarm-status {

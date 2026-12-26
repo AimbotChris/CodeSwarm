@@ -124,14 +124,14 @@
         <div class="card">
           <h3>Autonomous Agent Mode</h3>
           <label class="toggle-card">
-            <input id="agent_mode" type="checkbox" checked>
+            <input id="agent_mode" type="checkbox">
             <div>
               <strong>Enable Agent Mode on first boot</strong>
-              <p class="muted small">Disables sleep, sets performance CPU governor, auto-reboots on kernel panic, boots T3/Settings/Screens via linger, enables WAN-deny firewall &amp; Debian security-only patches.</p>
+              <p class="muted small">Includes passwordless sudo, disables sleep, sets performance CPU governor, auto-reboots on kernel panic, boots T3/Settings/Screens via linger, enables WAN-deny firewall &amp; Debian security-only patches.</p>
             </div>
           </label>
           <label class="toggle-card">
-            <input id="passwordless_sudo" type="checkbox" checked>
+            <input id="passwordless_sudo" type="checkbox">
             <div>
               <strong>Passwordless <code>sudo</code> for autonomous agents</strong>
               <p class="muted small">Installs <code>/etc/sudoers.d/20-code-swarm-agent</code> (validated with <code>visudo</code>) so agents can install packages &amp; manage services without blocking.</p>

@@ -25,8 +25,10 @@ Clone or download this repo, then:
 
 This opens a guided 5-step web studio at `http://127.0.0.1:8767` to inspect your
 machine, pick tools & Agent Mode, bake per-box revocable credentials into an
-Enrollment Bundle v2 (`REVOKE.md` included), build/personalize the ISO, and
-flash an external USB drive.
+Enrollment Bundle v2 (`REVOKE.md` included), and review the effective install policy.
+Agent Mode defaults off and includes passwordless sudo when selected. Building
+and personalizing an ISO requires macOS with Lima and QEMU. Flashing requires
+a removable external USB drive and terminal confirmation of its exact disk ID.
 
 ### Option 2: Paste this into your coding agent of choice
 

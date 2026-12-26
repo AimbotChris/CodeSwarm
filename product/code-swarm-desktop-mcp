@@ -2,7 +2,7 @@
 """Zero-dependency MCP stdio server scoped strictly to the session's virtual display.
 
 Tools: screen_info, screenshot, click, type, key, drag (two-step for Openbox).
-Refuses physical display :0 unless CODE_SWARM_ALLOW_PHYSICAL_DISPLAY=1.
+Requires a live virtual display registered to this user.
 """
 import base64
 import json
@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -18,12 +19,36 @@ KEY_RE = re.compile(r'^[A-Za-z0-9_+:-]{1,64}$')
 MAX_TYPE_LEN = 2048
 
 
+def require_managed_space(display):
+    sid = os.environ.get('CODE_SWARM_SPACE_ID', '')
+    runtime = Path(os.environ.get('XDG_RUNTIME_DIR') or f'/tmp/codeswarm-uid-{os.getuid()}')
+    directory = runtime / 'code-swarm-spaces'
+    if not re.fullmatch('sp-[a-f0-9]{8}', sid):
+        raise ValueError('Run inside code-swarm-space.')
+    authority = directory / sid / 'Xauthority'
+    if (os.environ.get('XAUTHORITY') != str(authority) or authority.is_symlink()
+            or not authority.is_file() or authority.stat().st_uid != os.getuid()
+            or authority.stat().st_mode & 0o077 or directory.stat().st_uid != os.getuid()
+            or directory.stat().st_mode & 0o077):
+        raise ValueError('Invalid virtual screen authority.')
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+        conn.settimeout(3)
+        conn.connect(str(directory / 'spaced.sock'))
+        conn.sendall(b'{"action":"list"}\n')
+        with conn.makefile('rb') as stream:
+            data = json.loads(stream.readline(65537))
+    if not data.get('ok') or not any(
+        s['id'] == sid and s['display'] == display and s['xauthority'] == str(authority)
+        for s in data.get('spaces', [])
+    ):
+        raise ValueError('Virtual display is no longer managed.')
+
+
 def target_display():
-    disp = os.environ.get('DISPLAY', '').strip()
-    if not disp:
-        raise ValueError('No DISPLAY set. Run inside `code-swarm-space run -- ...`.')
-    if disp in (':0', ':0.0', 'localhost:0', 'localhost:0.0') and os.environ.get('CODE_SWARM_ALLOW_PHYSICAL_DISPLAY') != '1':
-        raise ValueError('Refusing physical desktop :0. Use an isolated virtual display via code-swarm-space.')
+    disp = os.environ.get('DISPLAY', '')
+    if not re.fullmatch(r':[2-4][0-9]', disp):
+        raise ValueError('Refusing unmanaged display ' + disp + '. Use a virtual screen.')
+    require_managed_space(disp)
     return disp
 
 

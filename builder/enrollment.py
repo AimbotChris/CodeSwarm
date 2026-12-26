@@ -32,7 +32,7 @@ ITEMS = {
         'policy': 'install-to',
         'target': '/etc/ssh/ssh_host_ed25519_key',
         'mode': 0o600,
-        'revoke': 'Per-box SSH host key — regenerate with `sudo ssh-keygen -A` on the box and update your known_hosts.',
+        'revoke': 'Per-box SSH host key — rotate the existing Ed25519 keypair on the box, reload SSH and verify the new fingerprint before updating known_hosts.',
     },
     'authorized-keys': {
         'files': ('authorized_keys',),
@@ -349,8 +349,12 @@ def render_nm_wifi(ssid, psk):
         raise ValueError('Wi-Fi SSID must be 1–32 UTF-8 bytes without control characters.')
     if not isinstance(psk, str) or not 8 <= len(psk) <= 63 or any(c in psk for c in '\r\n\x00'):
         raise ValueError('Wi-Fi passphrase must be 8–63 characters without line breaks.')
-    # Deterministic UUID derived from SSID so reinstalls stay clean; never embeds PSK.
     digest = hashlib.sha256(('codeswarm-wifi:' + ssid).encode()).hexdigest()
+    # NetworkManager accepts byte arrays for arbitrary SSIDs and GLib
+    # keyfile escapes for strings. Preserve literal backslashes and spaces.
+    ssid = ''.join(f'{byte};' for byte in ssid.encode('utf-8'))
+    psk = psk.replace('\\', '\\\\').replace(' ', '\\s').replace('\t', '\\t')
+    # Preserve the original SSID-derived UUID across encoding changes.
     uuid = f'{digest[:8]}-{digest[8:12]}-4{digest[13:16]}-8{digest[17:20]}-{digest[20:32]}'
     return (
         '[connection]\n'
@@ -391,6 +395,8 @@ def validate_manifest(manifest):
     box_id = manifest.get('box_id', '')
     if not isinstance(box_id, str) or not re.fullmatch(r'[A-Za-z0-9_-]{4,64}', box_id):
         raise ValueError('Invalid manifest box_id.')
+    if 'created_at' in manifest and not re.fullmatch(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ', str(manifest['created_at'])):
+        raise ValueError('Invalid manifest timestamp.')
     items = manifest.get('items')
     if not isinstance(items, dict) or not items:
         raise ValueError('Bundle manifest must declare at least one item.')
@@ -423,12 +429,9 @@ def render_revoke_md(manifest):
     for name, meta in manifest['items'].items():
         spec = ITEMS[name]
         extra = []
-        if meta.get('kind'):
+        # Only validated enums are safe to copy into the owner guide.
+        if name in ('claude', 'tailscale') and meta.get('kind'):
             extra.append(f'kind={meta["kind"]}')
-        if meta.get('key_title'):
-            extra.append(f'title="{meta["key_title"]}"')
-        if meta.get('expires'):
-            extra.append(f'expires={meta["expires"]}')
         if spec.get('experimental'):
             extra.append('experimental')
         suffix = f' ({", ".join(extra)})' if extra else ''
@@ -456,7 +459,7 @@ def pack_bundle(source_dir, destination):
     if unexpected:
         raise ValueError('Unexpected files in bundle directory: ' + ', '.join(sorted(unexpected)))
     total = 0
-    fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0), 0o600)
     try:
         with os.fdopen(fd, 'wb') as stream, tarfile.open(fileobj=stream, mode='w') as tar:
             for fname in sorted(expected):
@@ -464,6 +467,9 @@ def pack_bundle(source_dir, destination):
                 if path.is_symlink() or not path.is_file():
                     raise ValueError('Bundle members must be regular files: ' + fname)
                 data = path.read_bytes()
+                if fname == 'identity.json':
+                    identity = validate_identity(json.loads(data))
+                    data = (json.dumps(identity, indent=2) + '\n').encode('utf-8')
                 if len(data) > MAX_ITEM_BYTES:
                     raise ValueError('Bundle member exceeds size limit: ' + fname)
                 total += len(data)
@@ -501,7 +507,7 @@ def extract_bundle(archive_path, destination_dir):
             if (rel.is_absolute() or '..' in rel.parts or len(rel.parts) != 1
                     or member.name not in ALL_ALLOWED_FILES or not member.isfile()):
                 raise ValueError('Unsafe or unexpected bundle member: ' + member.name)
-            if member.size > MAX_ITEM_BYTES:
+            if member.name in extracted or member.size > MAX_ITEM_BYTES:
                 raise ValueError('Oversized bundle member: ' + member.name)
             stream = tar.extractfile(member)
             if stream is None:
@@ -515,7 +521,7 @@ def extract_bundle(archive_path, destination_dir):
     manifest = validate_manifest(json.loads(extracted['manifest.json'].decode('utf-8')))
     for name, data in extracted.items():
         target = destination_dir / name
-        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0), 0o600)
         with os.fdopen(fd, 'wb') as out:
             out.write(data)
             out.flush()

@@ -6,14 +6,22 @@ BUNDLE=/cdrom/code-swarm-enrollment.tar
 [ -f "$BUNDLE" ] || exit 0
 owner=${1:?owner username required}
 [ -d /target/etc ]
+[ -x /target/usr/bin/python3 ]
 
 # Stage bundle safely into /target/etc/code-swarm-enrollment (root:root, 0700).
-/usr/bin/python3 - "$BUNDLE" "$owner" <<'PY'
-import json, os, pathlib, pwd, re, sys, tarfile
+[ ! -L "$BUNDLE" ] && [ "$(wc -c < "$BUNDLE")" -le 580000 ] || exit 1
+umask 077
+stage=$(mktemp -d /target/.codeswarm.XXXXXX)
+trap 'rm -f "$stage/bundle.tar"; rmdir "$stage"' EXIT
+cp "$BUNDLE" "$stage/bundle.tar"
+chroot /target /usr/bin/python3 -I - "${stage#/target}/bundle.tar" "$owner" <<'PY'
+import json, os, pathlib, re, sys, tarfile
+sys.path.insert(0, '/usr/local/libexec')
+import codeswarm_enrollment as enrollment
 
 bundle = pathlib.Path(sys.argv[1])
 owner = sys.argv[2]
-target = pathlib.Path('/target')
+target = pathlib.Path('/')
 dest = target / 'etc/code-swarm-enrollment'
 MAX_ITEM = 65536
 ALLOWED = {
@@ -36,7 +44,7 @@ with tarfile.open(bundle, 'r:*') as tar:
         p = pathlib.Path(m.name)
         if p.is_absolute() or '..' in p.parts or len(p.parts) != 1 or m.name not in ALLOWED or not m.isfile():
             raise SystemExit('Unsafe enrollment bundle member: ' + m.name)
-        if m.size > MAX_ITEM:
+        if m.name in extracted or m.size > MAX_ITEM:
             raise SystemExit('Oversized enrollment bundle member: ' + m.name)
         data = tar.extractfile(m).read(MAX_ITEM + 1)
         if len(data) > MAX_ITEM:
@@ -46,8 +54,16 @@ with tarfile.open(bundle, 'r:*') as tar:
 if 'manifest.json' not in extracted:
     raise SystemExit('Enrollment bundle missing manifest.json.')
 manifest = json.loads(extracted['manifest.json'].decode('utf-8'))
-if manifest.get('version') != 2:
-    raise SystemExit('Unsupported enrollment bundle version.')
+enrollment.validate_manifest(manifest)
+required = {'manifest.json'}
+optional = set()
+for item in manifest['items']:
+    required.update(enrollment.ITEMS[item]['files'])
+    optional.update(enrollment.ITEMS[item].get('optional_files', ()))
+if not required <= extracted.keys() <= required | optional:
+    raise SystemExit('Bundle contents do not match the manifest.')
+if 'identity.json' in extracted:
+    enrollment.validate_identity(json.loads(extracted['identity.json']))
 
 for name, data in extracted.items():
     out = dest / name
@@ -56,9 +72,12 @@ for name, data in extracted.items():
         f.write(data)
     os.chmod(out, 0o600)
 
+# Remove the temporary transport copy before configuring the owner.
+bundle.unlink()
 # Record installed owner for firstboot v2.
 cs_etc = target / 'etc/code-swarm'
 cs_etc.mkdir(mode=0o755, parents=True, exist_ok=True)
+os.chmod(cs_etc, 0o755)
 (cs_etc / 'owner').write_text(owner + '\n', encoding='utf-8')
 os.chmod(cs_etc / 'owner', 0o644)
 
@@ -100,7 +119,7 @@ if 'ssh_host_ed25519_key' in extracted and 'ssh_host_ed25519_key.pub' in extract
 PY
 
 # Install owner authorized_keys and git identity inside /target chroot.
-chroot /target /usr/bin/python3 - "$owner" <<'PY'
+chroot /target /usr/bin/python3 -I - "$owner" <<'PY'
 import json, os, pathlib, pwd, sys
 owner = sys.argv[1]
 entry = pwd.getpwnam(owner)

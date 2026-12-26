@@ -50,9 +50,9 @@ def stop():
     subprocess.run(['/usr/bin/systemctl', 'stop', *SERVICES], check=False, capture_output=True, timeout=30)
 
 def services_active():
-    result = subprocess.run(['/usr/bin/systemctl', 'is-active', '--quiet', 'nginx.service', *SERVICES],
+    result = subprocess.run(['/usr/bin/systemctl', 'is-active', 'nginx.service', *SERVICES],
                             check=False, capture_output=True, timeout=15)
-    return result.returncode == 0
+    return result.returncode == 0 and result.stdout.splitlines() == [b'active'] * (1 + len(SERVICES))
 
 def reconcile():
     if not (CONFIG / 'automatic').exists() or not (CONFIG / 'enabled').exists():
@@ -78,6 +78,8 @@ def reconcile():
         if route_changed or not services_active():
             run('/usr/sbin/nginx', '-t')
             run('/usr/bin/systemctl', 'start', 'nginx.service', *SERVICES)
+            if not services_active():
+                raise ValueError('Desktop services are not all active.')
         state('on', 'Private desktop services are running. Sign in with your desktop web password.', 'https://' + host + '/')
     except (OSError, ValueError, subprocess.SubprocessError):
         stop()

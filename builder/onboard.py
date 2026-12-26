@@ -26,8 +26,10 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'builder'))
 import collect as collector
 import enrollment as enr
-import mac as mac_builder
 import recipe as recipe_mod
+
+if platform.system() == 'Darwin':
+    import mac as mac_builder
 
 UI_DIR = Path(__file__).resolve().parent / 'ui'
 DEFAULT_OUT_BASE = Path.home() / 'CodeSwarm-Builds'
@@ -117,7 +119,7 @@ def inspect_host():
             usb_disks = []
 
     vm_exists = False
-    if tools['limactl']:
+    if system == 'Darwin' and tools['limactl']:
         names = _cmd_out(['limactl', 'list', '--format', '{{.Name}}'], timeout=5).splitlines()
         vm_exists = mac_builder.VM in names
 
@@ -163,10 +165,13 @@ def build_bundle_from_payload(payload, output_base=None):
         raise ValueError('Invalid onboarding payload.')
 
     # 1. Validate recipe selections (tools, startup, agent_mode, tuning, enrollment flags).
-    tools = payload.get('tools') or ['t3', 'codex', 'claude', 'opencode', 'development']
+    tools = payload.get('tools', ['t3', 'codex', 'claude', 'opencode', 'development'])
     startup = payload.get('startup') or ('t3' if 't3' in tools else 'none')
-    agent_mode = bool(payload.get('agent_mode', True))
-    passwordless_sudo = bool(payload.get('passwordless_sudo', agent_mode))
+    for flag in ('agent_mode', 'passwordless_sudo', 'unattended_single_disk'):
+        if flag in payload and not isinstance(payload[flag], bool):
+            raise ValueError('Invalid selection for ' + flag)
+    agent_mode = payload.get('agent_mode', False)
+    passwordless_sudo = agent_mode or payload.get('passwordless_sudo', False)
     unattended_single_disk = bool(payload.get('unattended_single_disk', False))
     if unattended_single_disk and payload.get('single_disk_confirm') != 'SINGLE-DISK-ERASE':
         raise ValueError('Type SINGLE-DISK-ERASE to confirm unattended single-internal-disk installation.')
@@ -176,7 +181,6 @@ def build_bundle_from_payload(payload, output_base=None):
     if base_dir == ROOT or ROOT in base_dir.parents:
         raise ValueError('Output directory must be outside the CodeSwarm source repository.')
     base_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-    os.chmod(base_dir, 0o700)
 
     box_id = enr.new_box_id()
     stamp = time.strftime('%Y%m%d-%H%M%S')
@@ -248,7 +252,7 @@ def build_bundle_from_payload(payload, output_base=None):
             enrollment_flags['ssh_authorized_keys'] = True
             summary_rows.append(('authorized-keys', f'{len(ak_text.splitlines())} public key(s)'))
 
-        wifi_ssid = (payload.get('wifi_ssid') or '').strip()
+        wifi_ssid = payload.get('wifi_ssid') or ''
         wifi_psk = payload.get('wifi_password') or ''
         if wifi_ssid:
             collector.write_secret(stage / 'wifi.nmconnection', enr.render_nm_wifi(wifi_ssid, wifi_psk))
@@ -376,12 +380,43 @@ class JobRunner:
     def __init__(self):
         self.lock = threading.Lock()
         self.jobs = {}
+        self.mints = {}
 
-    def start(self, kind, cmd, stdin_text=None):
-        jid = 'job-' + secrets.token_hex(4)
+    def discard(self, jid):
+        with self.lock:
+            self.jobs.pop(jid, None)
+            folder = self.mints.pop(jid, None)
+        if folder:
+            shutil.rmtree(folder, ignore_errors=True)
+
+    def take_mint(self, jid):
+        with self.lock:
+            if not isinstance(jid, str) or jid not in self.mints or self.jobs[jid]['status'] != 'done':
+                raise ValueError('Unknown, expired or incomplete device login.')
+            folder = self.mints.pop(jid)
+            self.jobs.pop(jid)
+        try:
+            profile = folder / 'codex'
+            auth = profile / 'auth.json'
+            if profile.is_symlink() or auth.is_symlink() or not auth.is_file() or auth.stat().st_size > enr.MAX_ITEM_BYTES:
+                raise ValueError('Missing or invalid device login.')
+            raw = auth.read_text(encoding='utf-8')
+            json.loads(raw)
+            return raw
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
+    def close(self):
+        for jid in list(self.jobs):
+            self.discard(jid)
+
+    def start(self, kind, cmd, stdin_text=None, mint=None):
+        jid = 'job-' + secrets.token_hex(16)
         entry = {'id': jid, 'kind': kind, 'status': 'running', 'logs': [], 'returncode': None, 'started_at': time.time()}
         with self.lock:
             self.jobs[jid] = entry
+            if mint:
+                self.mints[jid] = mint
 
         def work():
             try:
@@ -410,6 +445,15 @@ class JobRunner:
                     entry['logs'].append('Error: ' + str(exc))
                     entry['status'] = 'failed'
                     entry['returncode'] = 1
+            finally:
+                if mint and entry['status'] != 'done':
+                    shutil.rmtree(mint, ignore_errors=True)
+                    with self.lock:
+                        self.mints.pop(jid, None)
+                        entry['logs'] = ['Device login failed or expired.']
+                timer = threading.Timer(300 if mint else 1800, self.discard, args=(jid,))
+                timer.daemon = True
+                timer.start()
 
         threading.Thread(target=work, daemon=True).start()
         return entry
@@ -477,6 +521,8 @@ def make_handler(port, csrf_token, jobs):
                 if not 0 <= length <= 262144:
                     raise ValueError('Payload too large.')
                 body = json.loads(self.rfile.read(length).decode('utf-8') or '{}')
+                if not isinstance(body, dict):
+                    raise ValueError('Expected an object.')
             except (ValueError, UnicodeDecodeError) as exc:
                 self._send(400, {'error': str(exc)}); return
 
@@ -485,6 +531,8 @@ def make_handler(port, csrf_token, jobs):
                 if path == '/api/build-bundle':
                     result = build_bundle_from_payload(body)
                     self._send(200, result); return
+                if path in ('/api/job/build-clean', '/api/job/personalize') and platform.system() != 'Darwin':
+                    raise ValueError('Use a Mac with Lima and QEMU for ISO builds.')
                 if path == '/api/job/build-clean':
                     recipe_path = Path(body.get('recipe_path', ''))
                     if not recipe_path.is_file():
@@ -511,19 +559,13 @@ def make_handler(port, csrf_token, jobs):
                         f'd = pathlib.Path({str(tmp_dir)!r}); '
                         'c = d / "codex"; c.mkdir(mode=0o700, exist_ok=True); '
                         'env = dict(os.environ, HOME=str(d), CODEX_HOME=str(c)); '
-                        'rc = subprocess.run(["codex", "login", "--device-auth"], env=env).returncode; '
+                        'rc = subprocess.run(["codex", "login", "--device-auth"], env=env, timeout=900).returncode; '
                         'sys.exit(rc)'
                     )]
-                    job = jobs.start('mint-codex', cmd)
-                    self._send(200, {'ok': True, 'job_id': job['id'], 'mint_dir': str(tmp_dir)}); return
+                    job = jobs.start('mint-codex', cmd, mint=tmp_dir)
+                    self._send(200, {'ok': True, 'job_id': job['id']}); return
                 if path == '/api/mint-codex/read':
-                    mint_dir = Path(body.get('mint_dir', ''))
-                    auth_file = mint_dir / 'codex/auth.json'
-                    if not mint_dir.name.startswith('cs-codex-mint-') or not auth_file.is_file():
-                        raise ValueError('Minted Codex auth.json not ready yet.')
-                    raw = auth_file.read_text(encoding='utf-8')
-                    json.loads(raw)
-                    shutil.rmtree(mint_dir, ignore_errors=True)
+                    raw = jobs.take_mint(body.get('job_id', ''))
                     self._send(200, {'ok': True, 'codex_auth_json': raw}); return
                 self.send_error(404)
             except (ValueError, RuntimeError, OSError, subprocess.SubprocessError) as exc:
@@ -550,6 +592,7 @@ def main():
         pass
     finally:
         server.server_close()
+        jobs.close()
 
 
 if __name__ == '__main__':

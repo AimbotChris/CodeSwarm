@@ -21,8 +21,11 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 try:
-    from codeswarm_identity import read_name
+    from codeswarm_identity import read_name, passwordless_owner
 except ImportError:
+    def passwordless_owner():
+        return None
+
     def read_name(path=None):
         return ''
 try:
@@ -69,6 +72,8 @@ def read_workflow(home=None):
             data['disabled_tools'] = [t for t in user_cfg['disabled_tools'] if t in TOOL_BINARIES]
     except (OSError, ValueError):
         pass
+    if data['startup'] in data['disabled_tools']:
+        data['startup'] = 'none'
     return data
 
 
@@ -76,6 +81,8 @@ def save_workflow(startup, disabled_tools=None, home=None):
     if startup not in VALID_WORKFLOWS:
         raise ValueError('Unknown startup workflow.')
     disabled = sorted({t for t in (disabled_tools or []) if t in TOOL_BINARIES})
+    if startup in disabled:
+        startup = 'none'
     path = workflow_path(home)
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix='.workflow-')
@@ -214,38 +221,23 @@ def _run_json(cmd, timeout=4):
 
 
 def run_admin_action(password, payload):
-    """Execute a narrow privileged action via sudo (-n when passwordless sudo is active, else -S -k)."""
-    helper = '/usr/local/libexec/code-swarm-settings-admin'
-    if not Path(helper).is_file():
-        raise RuntimeError('Settings admin helper is not installed.')
-    nopass = Path('/etc/sudoers.d/20-code-swarm-agent').is_file()
-    if nopass and not password:
-        cmd = ['/usr/bin/sudo', '-n', helper]
-        stdin_payload = json.dumps(payload) + '\n'
-    else:
-        if not isinstance(password, str) or not password or '\n' in password or '\r' in password or '\x00' in password:
-            raise ValueError('Enter your local administrator password.')
-        cmd = ['/usr/bin/sudo', '-S', '-k', '-p', '', helper]
-        stdin_payload = password + '\n' + json.dumps(payload) + '\n'
-    result = subprocess.run(
-        cmd,
-        input=stdin_payload,
-        capture_output=True,
-        text=True,
-        timeout=600,
-    )
-    if result.returncode != 0:
-        err = (result.stderr or '').strip()
-        if 'incorrect password' in err.lower() or 'sorry, try again' in err.lower():
-            raise PermissionError('Administrator password was rejected.')
-        try:
-            parsed = json.loads(err)
-            if parsed.get('error'):
-                raise RuntimeError(parsed['error'])
-        except ValueError:
-            pass
-        raise RuntimeError(err[-400:] or 'Privileged action failed.')
-    return json.loads(result.stdout)
+    """Ask the user manager's private socket broker. The HTTP unit retains NoNewPrivileges."""
+    if not isinstance(password, str) or len(password.encode()) > 512 or any(c in password for c in '\r\n\x00'):
+        raise ValueError('Invalid administrator password.')
+    request = json.dumps([password, payload]).encode()
+    if len(request) > 16384:
+        raise ValueError('Admin payload too large.')
+    runtime = Path('/run/user') / str(os.getuid())
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+        client.settimeout(625)
+        client.connect(str(runtime / 'code-swarm-settings-admin.sock'))
+        client.sendall(request)
+        client.shutdown(socket.SHUT_WR)
+        with client.makefile('rb') as stream:
+            reply = json.loads(stream.readline(65537))
+    if 'error' in reply:
+        raise RuntimeError(reply['error'])
+    return reply['result']
 
 
 class SettingsState:
@@ -301,7 +293,7 @@ class SettingsState:
             't3_pair': read_t3_pair_handback(),
             'agent_mode': {
                 'enabled': Path('/etc/code-swarm/agent-mode').is_file(),
-                'passwordless_sudo': Path('/etc/sudoers.d/20-code-swarm-agent').is_file(),
+                'passwordless_sudo': passwordless_owner(),
             },
             'screens': spaces,
             'authorized_keys': read_authorized_keys(self.home),
@@ -371,9 +363,12 @@ def make_handler(state, port):
                 self._send(403, {'error': 'Invalid or missing CSRF token.'}); return
             try:
                 length = int(self.headers.get('Content-Length', '0'))
-                if not 0 <= length <= 65536:
+                limit = 16384 if norm_path(self.path) == '/api/admin' else 65536
+                if not 0 <= length <= limit:
                     raise ValueError('Request body too large.')
                 body = json.loads(self.rfile.read(length).decode('utf-8') or '{}')
+                if not isinstance(body, dict):
+                    raise ValueError('Expected a JSON object.')
             except (ValueError, UnicodeDecodeError) as exc:
                 self._send(400, {'error': str(exc)}); return
 

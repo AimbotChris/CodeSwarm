@@ -11,8 +11,10 @@ if [ ! -e /usr/bin/list-devices.code-swarm-original ]; then
  cat > /usr/bin/list-devices <<'WRAPPER'
 #!/bin/sh
 if [ "$#" = 1 ] && [ "$1" = disk ]; then
- medium=$(cat /run/code-swarm-install-medium)
- /usr/bin/list-devices.code-swarm-original "$@" | while IFS= read -r dev; do
+ medium=$(cat /run/code-swarm-install-medium) || exit 1
+ devices=$(/usr/bin/list-devices.code-swarm-original "$@") || exit 1
+ printf '%s\n' "$devices" | while IFS= read -r dev; do
+  [ -n "$dev" ] || continue
   [ "$(readlink -f "$dev")" = "$medium" ] || printf '%s\n' "$dev"
  done
 else
@@ -23,30 +25,15 @@ WRAPPER
 fi
 
 # Personalized ISO early-preseed (strictly no-op on plain public ISOs).
+rm -f /run/code-swarm-single-disk
 BUNDLE=/cdrom/code-swarm-enrollment.tar
 if [ -f "$BUNDLE" ] && [ ! -L "$BUNDLE" ]; then
  ident=$(tar -xOf "$BUNDLE" identity.json 2>/dev/null || true)
  if [ -n "$ident" ]; then
   . /usr/share/debconf/confmodule
-  json_str() {
-   printf '%s\n' "$ident" | awk -v key="\"$1\"" '
-    index($0, key) {
-     sub(/^[^:]*:[[:space:]]*"/, "");
-     sub(/"[[:space:]]*,?[[:space:]]*$/, "");
-     print; exit
-    }'
-  }
-  json_bool() {
-   printf '%s\n' "$ident" | awk -v key="\"$1\"" '
-    index($0, key) {
-     sub(/^[^:]*:[[:space:]]*/, "");
-     sub(/[[:space:]]*,?[[:space:]]*$/, "");
-     print; exit
-    }'
-  }
-
-  cs_user=$(json_str username)
-  cs_pwhash=$(json_str password_hash)
+  # The remaster normalizes validated identity fields, one key per line.
+  cs_user=$(printf '%s\n' "$ident" | sed -n 's/^  "username": "\([a-z_][a-z0-9_-]*\)",\{0,1\}$/\1/p')
+  cs_pwhash=$(printf '%s\n' "$ident" | sed -n 's/^  "password_hash": "\([$][65y][$][A-Za-z0-9.\/$+=_-]*\)",\{0,1\}$/\1/p')
   if [ -n "$cs_user" ] && [ -n "$cs_pwhash" ]; then
    db_set passwd/username "$cs_user"
    db_fset passwd/username seen true
@@ -58,31 +45,9 @@ if [ -f "$BUNDLE" ] && [ ! -L "$BUNDLE" ]; then
    db_fset passwd/user-password-again seen true
   fi
 
-  # Opt-in single-internal-disk unattended install: strictly fail closed unless count == 1.
-  if [ "$(json_bool unattended_single_disk)" = "true" ]; then
-   disks=$(list-devices disk)
-   count=$(printf '%s\n' "$disks" | awk 'NF{n++} END{print n+0}')
-   if [ "$count" = 1 ]; then
-    target_disk=$(printf '%s\n' "$disks" | awk 'NF{print; exit}')
-    db_set partman-auto/disk "$target_disk"
-    db_fset partman-auto/disk seen true
-    db_set partman-auto/method regular
-    db_fset partman-auto/method seen true
-    db_set partman-auto/choose_recipe atomic
-    db_fset partman-auto/choose_recipe seen true
-    db_set partman-partitioning/confirm_write_new_label true
-    db_fset partman-partitioning/confirm_write_new_label seen true
-    db_set partman/choose_partition finish
-    db_fset partman/choose_partition seen true
-    db_set partman/confirm true
-    db_fset partman/confirm seen true
-    db_set partman/confirm_nooverwrite true
-    db_fset partman/confirm_nooverwrite seen true
-    db_set finish-install/reboot_in_progress note
-    db_fset finish-install/reboot_in_progress seen true
-   else
-    logger -t code-swarm "Unattended single-disk install refused: detected $count non-USB disks; falling back to interactive partitioning."
-   fi
+  # No target selection during hardware discovery. Recheck at partman.
+  if printf '%s\n' "$ident" | grep -Eq '^  "unattended_single_disk": true,?$'; then
+   (umask 077; : > /run/code-swarm-single-disk)
   fi
  fi
 fi

@@ -6,7 +6,6 @@ let currentStep = 1;
 let csrfToken = '';
 let codexAuthJson = '';
 let lastResult = null;
-let activeJobTimer = null;
 
 function toast(msg, isError = false) {
   const el = $('toast');
@@ -65,11 +64,11 @@ function gatherPayload() {
     tools: selectedTools(),
     startup: $('startup').value,
     agent_mode: $('agent_mode').checked,
-    passwordless_sudo: $('passwordless_sudo').checked,
+    passwordless_sudo: $('agent_mode').checked || $('passwordless_sudo').checked,
     unattended_single_disk: $('unattended_single_disk').checked,
     single_disk_confirm: $('single_disk_confirm').value.trim(),
     web_password: $('web_password').value,
-    wifi_ssid: $('wifi_ssid').value.trim(),
+    wifi_ssid: $('wifi_ssid').value,
     wifi_password: $('wifi_password').value,
     tailscale_key: $('tailscale_key').value.trim(),
     tailscale_tags: $('tailscale_tags').value.trim(),
@@ -167,6 +166,10 @@ async function inspectHost(applyDefaults = false) {
     inspectData = data;
     csrfToken = data.csrf_token || '';
     renderPreflight(data);
+    for (const id of ['btn-build-clean', 'btn-personalize']) {
+      $(id).disabled = !data.host.can_mac_build;
+      $(id).title = data.host.can_mac_build ? '' : 'Requires macOS with Lima and QEMU';
+    }
     renderUsbList(data.usb_disks || []);
     $('gh-hint').textContent = data.gh_authed
       ? 'gh CLI is signed in — ready to add the new key automatically.'
@@ -208,20 +211,17 @@ async function inspectHost(applyDefaults = false) {
 }
 
 function pollJob(jobId, onLog, onDone) {
-  if (activeJobTimer) clearInterval(activeJobTimer);
-  activeJobTimer = setInterval(async () => {
+  const activeJobTimer = setInterval(async () => {
     try {
       const res = await fetch('/api/job/' + encodeURIComponent(jobId), { cache: 'no-store' });
       const job = await res.json();
       onLog(job);
       if (job.status !== 'running') {
         clearInterval(activeJobTimer);
-        activeJobTimer = null;
         onDone(job);
       }
     } catch (e) {
       clearInterval(activeJobTimer);
-      activeJobTimer = null;
       toast('Lost contact with local job: ' + e.message, true);
     }
   }, 600);
@@ -251,7 +251,8 @@ $('computer_name').addEventListener('input', () => {
 $('hostname').addEventListener('input', () => { $('hostname').dataset.edited = '1'; });
 
 $('agent_mode').addEventListener('change', () => {
-  if ($('agent_mode').checked) $('passwordless_sudo').checked = true;
+  $('passwordless_sudo').checked = $('agent_mode').checked;
+  $('passwordless_sudo').disabled = $('agent_mode').checked;
 });
 $('unattended_single_disk').addEventListener('change', () => {
   $('single-disk-confirm-box').hidden = !$('unattended_single_disk').checked;
@@ -269,7 +270,7 @@ $('mint-codex-btn').onclick = async () => {
       async job => {
         if (job.status === 'done') {
           try {
-            const minted = await apiPost('/api/mint-codex/read', { mint_dir: started.mint_dir });
+            const minted = await apiPost('/api/mint-codex/read', { job_id: started.job_id });
             codexAuthJson = minted.codex_auth_json;
             $('codex-mint-status').textContent = 'Minted dedicated Codex auth.json ready for bundle!';
             toast('Throwaway Codex device-auth minted cleanly (host profile untouched).');

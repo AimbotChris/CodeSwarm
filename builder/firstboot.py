@@ -12,6 +12,8 @@ from pathlib import Path
 import pwd
 import secrets
 import shutil
+import urllib.parse
+import tempfile
 import subprocess
 import sys
 import time
@@ -46,12 +48,21 @@ def secure_dir(folder):
 
 def _fsync_write(path, text, mode=0o600):
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, mode)
-    with os.fdopen(fd, 'w', encoding='utf-8') as f:
-        f.write(text)
-        f.flush()
-        os.fsync(f.fileno())
-    os.chmod(path, mode)
+    fd, tmp = tempfile.mkstemp(dir=path.parent)
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+            f.write(text)
+            f.flush()
+            os.fchmod(f.fileno(), mode)
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+        directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+    finally:
+        Path(tmp).unlink(missing_ok=True)
 
 
 def _claim(state_path):
@@ -109,17 +120,26 @@ def _owner_info(root, owner_name):
 
 
 def _install_owner_file(target, data, uid, gid, mode=0o600):
-    target.parent.mkdir(parents=True, exist_ok=True)
+    # Never follow owner-controlled links with root privileges. Create every
+    # missing directory as the owner, even with the firstboot unit's 0077 umask.
     if uid is not None:
-        os.chown(target.parent, uid, gid)
-    fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, mode)
-    with os.fdopen(fd, 'wb') as out:
-        out.write(data if isinstance(data, bytes) else data.encode('utf-8'))
-        out.flush()
-        os.fsync(out.fileno())
-    os.chmod(target, mode)
-    if uid is not None:
-        os.chown(target, uid, gid)
+        account = pwd.getpwuid(uid)
+        target.relative_to(account.pw_dir)
+        pid = os.fork()
+        if pid:
+            if os.waitpid(pid, 0)[1]:
+                raise OSError('Owner file installation failed.')
+            return
+        try:
+            os.initgroups(account.pw_name, gid)
+            os.setgid(gid)
+            os.setuid(uid)
+            _install_owner_file(target, data, None, None, mode)
+        except BaseException:
+            os._exit(1)
+        os._exit(0)
+    target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    _fsync_write(target, data.decode('utf-8') if isinstance(data, bytes) else data, mode)
 
 
 def _record_history(root, event):
@@ -139,19 +159,28 @@ def _mint_t3_pair_handback(root, owner_name):
     if root != Path('/') or not owner_name or not shutil.which('t3'):
         return
     try:
+        account = pwd.getpwnam(owner_name)
         result = subprocess.run(
-            ['su', '-s', '/bin/sh', owner_name, '-c',
-             'systemctl --user start code-swarm-t3.service; t3 pair --tailscale --tailscale-serve-port 8443'],
+            ['runuser', '-u', owner_name, '--', 'env', f'XDG_RUNTIME_DIR=/run/user/{account.pw_uid}',
+             '/bin/sh', '-c', 'systemctl --user start code-swarm-t3.service && t3 pair --tailscale --tailscale-serve-port 8443'],
             capture_output=True, text=True, timeout=25, stdin=subprocess.DEVNULL,
         )
+        if result.returncode:
+            return False
         for token in (result.stdout or '').split():
-            if token.startswith('https://') and '.ts.net:8443' in token:
+            url = urllib.parse.urlsplit(token)
+            if url.scheme == 'https' and (url.hostname or '').endswith('.ts.net') and url.port == 8443 and not url.username:
                 now = time.time()
                 payload = json.dumps({'url': token, 'created_at': now, 'expires_at': now + 300})
-                _fsync_write(root / 'run/code-swarm-t3-pair.json', payload, mode=0o640)
-                return
-    except (OSError, subprocess.SubprocessError):
+                path = root / 'run/code-swarm-t3-pair.json'
+                if run(['systemd-run', '--quiet', '--on-active=300s', '/usr/bin/rm', '-f', str(path)], 10):
+                    return False
+                _fsync_write(path, payload, mode=0o600)
+                os.chown(path, account.pw_uid, account.pw_gid)
+                return True
+    except (KeyError, ValueError, OSError, subprocess.SubprocessError):
         pass
+    return False
 
 
 def _apply_tailscale(root, folder, meta):
@@ -210,7 +239,7 @@ def _apply_web_access(root, folder, owner_name):
         _fsync_write(cfg_dir / 'desktop-credentials.json', json.dumps({'password': vnc_pw}), mode=0o640)
         if root == Path('/') and www_gid:
             os.chown(cfg_dir / 'desktop-credentials.json', 0, www_gid)
-        if root == Path('/') and shutil.which('tigervncpasswd'):
+        if root == Path('/'):
             encoded = subprocess.run(['/usr/bin/tigervncpasswd', '-f'], input=(vnc_pw + '\n').encode(),
                                      capture_output=True, check=True, timeout=10).stdout
             fd = os.open(cfg_dir / 'greeter.passwd', os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
@@ -228,9 +257,14 @@ def _apply_web_access(root, folder, owner_name):
             site = Path('/etc/nginx/sites-enabled/codex-remote')
             if not site.exists() and not site.is_symlink() and Path('/etc/nginx/sites-available/code-swarm-desktop').exists():
                 site.symlink_to('/etc/nginx/sites-available/code-swarm-desktop')
-            run(['/usr/bin/systemctl', 'reload-or-restart', 'nginx.service'], 20)
-            run(['/usr/bin/systemctl', 'enable', '--now', 'code-swarm-remote.timer'], 20)
-            run(['/usr/local/libexec/code-swarm-remote-helper', 'reconcile'], 30)
+            if (run(['/usr/sbin/nginx', '-t'], 10)
+                    or run(['/usr/bin/systemctl', 'reload-or-restart', 'nginx.service'], 20)
+                    or run(['/usr/bin/systemctl', 'enable', '--now', 'code-swarm-remote.timer'], 20)
+                    or run(['/usr/local/libexec/code-swarm-remote-helper', 'reconcile'], 60)):
+                return 'failed'
+            remote = json.loads(Path('/run/code-swarm-remote.json').read_text())
+            if remote.get('state') != 'on':
+                return 'pending-remote-access'
         return 'installed'
     finally:
         src.unlink(missing_ok=True)
@@ -246,8 +280,8 @@ def _apply_item(root, folder, name, meta, owner_tuple, owner_name=None):
             content = enr.validate_nm_wifi(src.read_text(encoding='utf-8'))
             target = root / 'etc/NetworkManager/system-connections/codeswarm-wifi.nmconnection'
             _fsync_write(target, content, mode=0o600)
-            if root == Path('/'):
-                run(['nmcli', 'connection', 'reload'], 15)
+            if root == Path('/') and run(['nmcli', 'connection', 'reload'], 15):
+                return 'reload-failed'
             return 'installed'
         finally:
             src.unlink(missing_ok=True)
@@ -331,10 +365,6 @@ def _apply_item(root, folder, name, meta, owner_tuple, owner_name=None):
             priv_text = enr.validate_ssh_private_key(priv.read_text(encoding='utf-8'))
             pub_text = enr.validate_authorized_keys(pub.read_text(encoding='utf-8'))
             ssh_dir = home / '.ssh'
-            ssh_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-            os.chmod(ssh_dir, 0o700)
-            if uid is not None:
-                os.chown(ssh_dir, uid, gid)
             _install_owner_file(ssh_dir / 'id_ed25519_github', priv_text, uid, gid, 0o600)
             _install_owner_file(ssh_dir / 'id_ed25519_github.pub', pub_text, uid, gid, 0o644)
             cfg_path = ssh_dir / 'config'
@@ -416,13 +446,23 @@ def _run_bundle_v2(root, folder):
     state_dir = root / 'var/lib/code-swarm/enrollment'
     state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
 
+    # Persist only non-secret intent before deleting the installer identity.
+    intent = state_dir / 'policy.json'
     ident_data = {}
-    ident_file = folder / 'identity.json'
-    if ident_file.is_file():
+    if 'identity' in manifest['items']:
+        identity_file = folder / 'identity.json'
         try:
-            ident_data = json.loads(ident_file.read_text(encoding='utf-8'))
+            if identity_file.is_file() and secure_key(folder, identity_file):
+                identity = enr.validate_identity(json.loads(identity_file.read_text()))
+                ident_data = {k: identity.get(k, False) for k in ('agent_mode', 'passwordless_sudo')}
+                ident_data['box_id'] = manifest['box_id']
+                _fsync_write(intent, json.dumps(ident_data))
+            elif not identity_file.exists() and intent.is_file():
+                ident_data = json.loads(intent.read_text())
+            if ident_data.get('box_id') != manifest['box_id']:
+                ident_data = {'invalid': True}
         except (OSError, ValueError):
-            ident_data = {}
+            ident_data = {'invalid': True}
 
     results = {}
     # Installer-phase items are recorded as already consumed if listed.
@@ -432,14 +472,15 @@ def _run_bundle_v2(root, folder):
             for fname in enr.ITEMS[installer_item]['files']:
                 (folder / fname).unlink(missing_ok=True)
 
-    any_failed = False
+    if ident_data.get('invalid'):
+        results['identity'] = 'invalid'
     for name in enr.FIRSTBOOT_ORDER:
         if name not in manifest['items']:
             continue
         item_state = state_dir / f'{name}.status'
         if not _claim(item_state):
             existing = item_state.read_text(encoding='utf-8').strip() if item_state.is_file() else 'already-claimed'
-            results[name] = existing
+            results[name] = 'interrupted-reenroll' if existing in ('', 'attempting') else existing
             for fname in (*enr.ITEMS[name]['files'], *enr.ITEMS[name].get('optional_files', ())):
                 (folder / fname).unlink(missing_ok=True)
             continue
@@ -447,31 +488,33 @@ def _run_bundle_v2(root, folder):
             outcome = _apply_item(root, folder, name, manifest['items'][name], owner_tuple, owner_name=owner_name)
         except (OSError, ValueError, subprocess.SubprocessError):
             outcome = 'failed'
-        item_state.write_text(outcome + '\n', encoding='utf-8')
-        os.chmod(item_state, 0o600)
+        finally:
+            for fname in (*enr.ITEMS[name]['files'], *enr.ITEMS[name].get('optional_files', ())):
+                (folder / fname).unlink(missing_ok=True)
+        _fsync_write(item_state, outcome + '\n')
         results[name] = outcome
-        if outcome not in ('installed', 'connected', 'installer-applied'):
-            any_failed = True
-
-    if ident_data.get('agent_mode') is True and root == Path('/') and Path('/usr/local/libexec/code-swarm-agent-mode-helper').is_file():
-        env = dict(os.environ)
-        if owner_name:
+    if ident_data.get('agent_mode') or ident_data.get('passwordless_sudo'):
+        agent = ident_data.get('agent_mode') is True
+        name = 'agent-mode' if agent else 'passwordless-sudo'
+        results[name] = 'failed'
+        if root == Path('/') and owner_name:
             try:
-                env['SUDO_UID'] = str(pwd.getpwnam(owner_name).pw_uid)
-            except KeyError:
+                uid = pwd.getpwnam(owner_name).pw_uid
+                if 1000 <= uid < 60000:
+                    subprocess.run(['/usr/local/libexec/code-swarm-agent-mode-helper',
+                                    'enable' if agent else 'grant-sudo'],
+                                   env=dict(os.environ, SUDO_UID=str(uid)), check=True,
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL, timeout=120)
+                    results[name] = 'enabled'
+            except (KeyError, OSError, subprocess.SubprocessError):
                 pass
-        rc = subprocess.run(['/usr/local/libexec/code-swarm-agent-mode-helper', 'enable'],
-                            env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL, timeout=30).returncode
-        results['agent-mode'] = 'enabled' if rc == 0 else 'failed'
-    elif ident_data.get('passwordless_sudo') is True and owner_name:
-        dropin = root / 'etc/sudoers.d/20-code-swarm-agent'
-        _fsync_write(dropin, f'# CodeSwarm: passwordless sudo for autonomous agent workflows.\n{owner_name} ALL=(ALL:ALL) NOPASSWD: ALL\n', mode=0o440)
-        results['passwordless-sudo'] = 'enabled'
 
     if results.get('tailscale') == 'connected':
-        _mint_t3_pair_handback(root, owner_name)
-
+        if _mint_t3_pair_handback(root, owner_name) is False:
+            results['t3-pair'] = 'pair-manually'
+    any_failed = any(value not in ('installed', 'connected', 'installer-applied', 'enabled')
+                     for value in results.values())
     summary = {
         'version': manifest['version'],
         'box_id': manifest['box_id'],
@@ -480,9 +523,10 @@ def _run_bundle_v2(root, folder):
         'overall': 'partial' if any_failed else 'complete',
     }
     _fsync_write(root / 'var/lib/code-swarm/enrollment-status.json', json.dumps(summary, indent=2) + '\n', mode=0o644)
-    _fsync_write(root / 'var/lib/code-swarm/enrollment-status', (results.get('tailscale') or summary['overall']) + '\n', mode=0o600)
+    _fsync_write(root / 'var/lib/code-swarm/enrollment-status', ('partial' if any_failed else results.get('tailscale', 'complete')) + '\n', mode=0o600)
     _record_history(root, {'ts': time.time(), 'event': 'firstboot-enrollment', 'box_id': manifest['box_id'], 'overall': summary['overall'], 'items': results})
     manifest_path.unlink(missing_ok=True)
+    intent.unlink(missing_ok=True)
     return 1 if any_failed else 0
 
 

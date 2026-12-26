@@ -20,7 +20,7 @@ import enrollment as enr
 
 
 def write_secret(path, content):
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0), 0o600)
     with os.fdopen(fd, 'wb') as stream:
         data = content if isinstance(content, bytes) else content.encode('utf-8')
         stream.write(data)
@@ -96,7 +96,17 @@ def collect(args):
     items = {}
     sources = []
 
+    ident = enr.validate_identity(json.loads(read_secret_file(args.identity_file))) if args.identity_file else {}
+    if args.unattended_single_disk:
+        ident['unattended_single_disk'] = True
+    if args.agent_mode:
+        ident['agent_mode'] = True
+    if args.passwordless_sudo or ident.get('agent_mode'):
+        ident['passwordless_sudo'] = True
+
     if args.plan:
+        for key in ('unattended_single_disk', 'agent_mode', 'passwordless_sudo'):
+            print(f'{key} = {ident.get(key, False)}')
         print(f'Enrollment Bundle v2 Plan (box_id={box_id})')
         plan_rows = [
             ('identity', args.identity_file or ('interactive' if args.interactive else None)),
@@ -122,18 +132,9 @@ def collect(args):
     try:
         hostname = box_id
         owner_user = None
-        ident = None
-        if args.identity_file:
-            ident = enr.validate_identity(json.loads(read_secret_file(args.identity_file)))
-        if args.unattended_single_disk:
-            if not args.confirm_single_disk_erase:
-                if not sys.stdin.isatty() or input('Type SINGLE-DISK-ERASE to enable unattended single-internal-disk install: ') != 'SINGLE-DISK-ERASE':
-                    raise ValueError('Cancelled unattended single-disk install.')
-            ident = dict(ident or {}, unattended_single_disk=True)
-        if args.agent_mode:
-            ident = dict(ident or {}, agent_mode=True, passwordless_sudo=True)
-        if args.passwordless_sudo:
-            ident = dict(ident or {}, passwordless_sudo=True)
+        if ident.get('unattended_single_disk') and not args.confirm_single_disk_erase:
+            if not sys.stdin.isatty() or input('Type SINGLE-DISK-ERASE to enable unattended single-internal-disk install: ') != 'SINGLE-DISK-ERASE':
+                raise ValueError('Cancelled unattended single-disk install.')
         if ident:
             ident = enr.validate_identity(ident)
             hostname = ident.get('hostname') or ident.get('hostname_prefix') or box_id
@@ -259,8 +260,11 @@ def collect(args):
         if args.bundle_out:
             enr.pack_bundle(stage, Path(args.bundle_out))
             revoke_path = Path(args.bundle_out).with_name('REVOKE.md')
-            revoke_path.write_text(enr.render_revoke_md(manifest), encoding='utf-8')
-            os.chmod(revoke_path, 0o600)
+            try:
+                write_secret(revoke_path, enr.render_revoke_md(manifest))
+            except BaseException:
+                Path(args.bundle_out).unlink(missing_ok=True)
+                raise
 
         print(f'Collected Bundle v2 (box_id={box_id}):')
         for name, src in sources:

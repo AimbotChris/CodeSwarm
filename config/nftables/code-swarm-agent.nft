@@ -1,7 +1,7 @@
 #!/usr/sbin/nft -f
 # CodeSwarm opt-in WAN-deny firewall profile (enabled only when Agent Mode is approved).
 # Refuses unsolicited WAN inbound traffic (including Docker-published ports) while
-# preserving loopback, Tailscale (tailscale0 / 100.64.0.0/10), and private-LAN SSH.
+# preserving loopback, Tailscale (tailscale0), and private-LAN SSH.
 # Add extra allowed ports in /etc/code-swarm/open-ports.d/*.nft.
 
 table inet codeswarm_agent
@@ -15,9 +15,8 @@ table inet codeswarm_agent {
         ct state established,related accept
         ct state invalid drop
 
-        # Allow Tailscale overlay and CGNAT range.
+        # Trust only traffic arriving through the Tailscale interface.
         iifname "tailscale0" accept
-        ip saddr 100.64.0.0/10 accept
 
         # Standard ICMP/ICMPv6 diagnostics and neighbor discovery.
         ip protocol icmp accept

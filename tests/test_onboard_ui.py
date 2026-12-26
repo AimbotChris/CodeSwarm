@@ -101,6 +101,37 @@ class OnboardStudioTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             onboard.build_bundle_from_payload({'output_base': str(ROOT / 'bad-out')})
 
+    def test_empty_tool_selection_and_owner_opt_in(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            payload = {'tools': [], 'startup': 'none', 'generate_ssh_host_key': False}
+            result = onboard.build_bundle_from_payload(payload, tmp)
+            recipe = json.loads(Path(result['recipe_path']).read_text())
+            self.assertEqual(recipe['tools'], [])
+            self.assertFalse(recipe.get('agent_mode'))
+            with self.assertRaises(ValueError):
+                onboard.build_bundle_from_payload(dict(payload, agent_mode='false'), tmp)
+        with tempfile.TemporaryDirectory() as tmp:
+            result = onboard.build_bundle_from_payload(dict(payload, agent_mode=True, passwordless_sudo=False), tmp)
+            with tarfile.open(result['bundle_path']) as archive:
+                identity = json.load(archive.extractfile('identity.json'))
+            self.assertTrue(identity['passwordless_sudo'])
+
+    def test_mint_read_requires_server_owned_job_and_is_single_use(self):
+        jobs = onboard.JobRunner()
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / 'cs-codex-mint-example'
+            (folder / 'codex').mkdir(parents=True)
+            (folder / 'codex/auth.json').write_text('{}')
+            with self.assertRaises(ValueError):
+                jobs.take_mint(str(folder))
+            self.assertTrue(folder.exists())
+            jobs.jobs['example'] = {'status': 'done'}
+            jobs.mints['example'] = folder
+            self.assertEqual(jobs.take_mint('example'), '{}')
+            self.assertFalse(folder.exists())
+            with self.assertRaises(ValueError):
+                jobs.take_mint('example')
+
     def test_http_server_enforces_csrf_and_loopback_host(self):
         with socket.socket() as s:
             s.bind(('127.0.0.1', 0))

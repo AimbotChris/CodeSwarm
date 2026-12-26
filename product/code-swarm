@@ -13,8 +13,11 @@ import sys
 import time
 
 try:
-    from codeswarm_identity import read_name
+    from codeswarm_identity import read_name, passwordless_owner
 except ImportError:
+    def passwordless_owner():
+        return None
+
     def read_name(path=None):
         return ''
 
@@ -136,12 +139,18 @@ def check_storage_and_memory():
 
 def check_agent_mode_and_firewall():
     agent_flag = Path('/etc/code-swarm/agent-mode').is_file()
-    nopass = Path('/etc/sudoers.d/20-code-swarm-agent').is_file()
+    nopass = passwordless_owner()
     rc, _, _ = _cmd(['/usr/sbin/nft', 'list', 'table', 'inet', 'codeswarm_agent'])
     fw_active = rc == 0
+    if not fw_active and os.geteuid() != 0:
+        rc, _, _ = _cmd(['systemctl', 'is-active', '--quiet', 'code-swarm-firewall.service'])
+        if rc != 0 and agent_flag:
+            return {'name': 'agent-mode', 'status': 'warn', 'detail': 'Agent Mode enabled, firewall status unavailable'}
+        if agent_flag:
+            return {'name': 'agent-mode', 'status': 'info', 'detail': 'Firewall service active. Inspect loaded rules as administrator.'}
     inotify_path = Path('/proc/sys/fs/inotify/max_user_watches')
     watches = inotify_path.read_text().strip() if inotify_path.is_file() else 'unknown'
-    sudo_note = 'passwordless sudo ON' if nopass else 'passworded sudo'
+    sudo_note = 'passwordless sudo ON' if nopass else ('passworded sudo' if nopass is False else 'sudo policy unknown')
     if agent_flag and not fw_active:
         status = 'warn'
         detail = f'Agent Mode enabled ({sudo_note}), but WAN-deny firewall table is not loaded (inotify watches={watches})'

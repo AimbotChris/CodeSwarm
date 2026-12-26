@@ -207,8 +207,9 @@ class AgentModeAndOverlayTests(unittest.TestCase):
     def test_agent_mode_enable_and_disable_writes_and_cleans_dropins(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            acct = SimpleNamespace(pw_name='alice', pw_dir=str(root))
-            with patch.object(agent_helper, 'FLAG', root / 'agent-mode'), \
+            acct = SimpleNamespace(pw_name='alice', pw_uid=1000, pw_dir=str(root))
+            with patch.object(agent_helper.pwd, 'getpwuid', return_value=acct), \
+                 patch.object(agent_helper, 'FLAG', root / 'agent-mode'), \
                  patch.object(agent_helper, 'SLEEP_DROPIN', root / 'sleep.conf'), \
                  patch.object(agent_helper, 'SYSCTL_DROPIN', root / 'sysctl.conf'), \
                  patch.object(agent_helper, 'SECURITY_APT_CONF', root / 'security-apt.conf'), \
@@ -217,7 +218,23 @@ class AgentModeAndOverlayTests(unittest.TestCase):
                  patch.object(agent_helper, 'FIREWALL_RULES', root / 'missing.nft'), \
                  patch.object(agent_helper, 'HISTORY', root / 'history.jsonl'), \
                  patch.object(agent_helper, 'set_performance_governor', return_value=2), \
-                 patch.object(agent_helper.subprocess, 'run', return_value=SimpleNamespace(returncode=0)):
+                 patch.object(agent_helper.subprocess, 'run', return_value=SimpleNamespace(returncode=0)) as run:
+                with self.assertRaises(ValueError):
+                    agent_helper.enable(acct)
+                self.assertFalse(agent_helper.SUDOERS_DROPIN.exists())
+                agent_helper.FIREWALL_RULES.touch()
+                run.return_value.returncode = 1
+                with self.assertRaises(RuntimeError):
+                    agent_helper.enable(acct)
+                self.assertFalse(agent_helper.FLAG.exists())
+                run.return_value.returncode = 0
+                with patch.object(agent_helper, 'required', side_effect=[None, None, RuntimeError('load failed')]):
+                    with self.assertRaises(RuntimeError):
+                        agent_helper.enable(acct)
+                self.assertFalse(agent_helper.FLAG.exists())
+                self.assertFalse(agent_helper.SUDOERS_DROPIN.exists())
+                history = agent_helper.HISTORY
+                self.assertEqual(history_mod.read_events(history)[-1]['action'], 'disable')
                 res = agent_helper.enable(acct)
                 self.assertTrue(res['enabled'])
                 self.assertTrue(res['security_updates'])
@@ -228,9 +245,10 @@ class AgentModeAndOverlayTests(unittest.TestCase):
                 sudoers = root / '20-code-swarm-agent'
                 self.assertEqual(sudoers.stat().st_mode & 0o777, 0o440)
                 self.assertIn('alice ALL=(ALL:ALL) NOPASSWD: ALL', sudoers.read_text())
-                wants = root / '.config/systemd/user/default.target.wants'
-                for unit in ('code-swarm-t3.service', 'code-swarm-settings.service', 'code-swarm-spaced.service'):
-                    self.assertTrue((wants / unit).is_symlink())
+                commands = [c.args[0] for c in run.call_args_list]
+                self.assertTrue(any(c[5:10] == ['XDG_RUNTIME_DIR=/run/user/1000', '/usr/bin/systemctl', '--user', 'add-wants', 'default.target']
+                                    and 'code-swarm-settings.service' in c for c in commands))
+                self.assertTrue(any(c[0] == '/usr/sbin/visudo' for c in commands))
                 res2 = agent_helper.disable(acct)
                 self.assertFalse(res2['enabled'])
                 self.assertFalse(res2['passwordless_sudo'])
@@ -238,8 +256,8 @@ class AgentModeAndOverlayTests(unittest.TestCase):
                 self.assertFalse((root / 'sysctl.conf').exists())
                 self.assertFalse((root / 'security-apt.conf').exists())
                 self.assertFalse(sudoers.exists())
-                self.assertFalse((wants / 'code-swarm-t3.service').exists())
-                self.assertEqual(len(history_mod.read_events(root / 'history.jsonl')), 2)
+                self.assertFalse((root / 'passwordless-owner').exists())
+                self.assertEqual(len(history_mod.read_events(root / 'history.jsonl')), 3)
 
 
 class DoctorHistoryAndKeyExpiryTests(unittest.TestCase):
@@ -295,6 +313,7 @@ class VirtualScreensAndMcpTests(unittest.TestCase):
             self.assertTrue(resp['result']['isError'])
             self.assertIn(':0', resp['result']['content'][0]['text'])
         with patch.dict(os.environ, {'DISPLAY': ':20', 'CODE_SWARM_SPACE_ID': 'sp-12345678'}, clear=False), \
+             patch.object(mcp_mod, 'require_managed_space'), \
              patch.object(mcp_mod.subprocess, 'run') as run_cmd:
             resp = mcp_mod.handle_rpc({'jsonrpc': '2.0', 'id': 2, 'method': 'tools/call', 'params': {'name': 'drag', 'arguments': {'x1': 10, 'y1': 20, 'x2': 110, 'y2': 120}}})
             self.assertFalse(resp['result'].get('isError', False))
@@ -430,9 +449,137 @@ class GuardrailUpdateFeatureTests(unittest.TestCase):
             {'DeviceIdentifier': 'disk4', 'Size': 32 * 1024**3},
             {'DeviceIdentifier': 'disk4s1', 'Size': 32 * 1024**3},
         ]})
-        disks = mac_mod.list_external_usb_disks(plist_bytes=sample)
+        info = dict(DeviceIdentifier='disk4', Whole=True, Internal=False, RemovableMedia=True,
+                    VirtualOrPhysical='Physical', DeviceTreePath='synthetic-usb', BusProtocol='USB', TotalSize=32 * 1024**3)
+        for override in ({'Internal': True}, {'RemovableMedia': False}, {'BusProtocol': 'Thunderbolt'},
+                         {'DeviceTreePath': ''}, {'Whole': False}):
+            self.assertEqual(mac_mod.list_external_usb_disks(sample, lambda dev: {**info, **override}), [])
+        disks = mac_mod.list_external_usb_disks(sample, lambda dev: info)
         self.assertEqual([d['id'] for d in disks], ['disk4'])
         self.assertEqual(disks[0]['size_gib'], 32.0)
+
+
+class AuditRegressions(unittest.TestCase):
+    def test_interrupted_or_failed_claim_never_becomes_success(self):
+        for claim in ('attempting', 'failed'):
+            with self.subTest(claim=claim), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                folder = root / 'etc/code-swarm-enrollment'
+                state = root / 'var/lib/code-swarm/enrollment'
+                for directory in (folder, state, root / 'etc/code-swarm'):
+                    directory.mkdir(parents=True)
+                (root / 'etc/code-swarm/owner').write_text('alice')
+                (folder / 'manifest.json').write_text(json.dumps({
+                    'version': 2, 'box_id': 'cs-failed', 'items': {'wifi': {}}}))
+                (folder / 'wifi.nmconnection').write_text('synthetic')
+                (state / 'wifi.status').write_text(claim)
+                with patch.object(firstboot_mod, 'secure_key', return_value=True), \
+                     patch.object(firstboot_mod, 'secure_dir', return_value=True), \
+                     patch.object(firstboot_mod, '_apply_item') as apply:
+                    self.assertEqual(firstboot_mod._run_bundle_v2(root, folder), 1)
+                    apply.assert_not_called()
+                report = json.loads((state.parent / 'enrollment-status.json').read_text())
+                self.assertEqual(report['overall'], 'partial')
+                self.assertFalse((folder / 'wifi.nmconnection').exists())
+
+    def test_identity_file_cannot_skip_erase_confirmation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data = root / 'identity.json'
+            data.write_text(json.dumps({'unattended_single_disk': True}))
+            cmd = [sys.executable, str(ROOT / 'builder/collect.py'), '--stage', str(root / 'stage'),
+                   '--identity-file', str(data)]
+            reply = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+            self.assertNotEqual(reply.returncode, 0)
+            self.assertIn('Cancelled unattended', reply.stderr)
+            self.assertFalse((root / 'stage').exists())
+
+    def test_guide_omits_freeform_metadata(self):
+        guide = enr.render_revoke_md({'version': 2, 'box_id': 'cs-demo',
+                                      'items': {'wifi': {'key_title': 'SYNTHETIC_METADATA'}}})
+        self.assertNotIn('SYNTHETIC_METADATA', guide)
+
+    def test_policy_is_owner_specific_and_handles_permission_denial(self):
+        from codeswarm_identity import passwordless_owner
+        with tempfile.TemporaryDirectory() as tmp:
+            grant = Path(tmp) / 'marker'
+            self.assertFalse(passwordless_owner(grant))
+            grant.write_text('testowner\n')
+            with patch('pwd.getpwuid', return_value=SimpleNamespace(pw_name='testowner')):
+                self.assertTrue(passwordless_owner(grant))
+            with patch('pwd.getpwuid', return_value=SimpleNamespace(pw_name='another')):
+                self.assertFalse(passwordless_owner(grant))
+            with patch.object(Path, 'read_text', side_effect=PermissionError):
+                self.assertIsNone(passwordless_owner(grant))
+
+    def test_sudo_password_is_never_mixed_with_admin_command(self):
+        payload = {'action': 'updates', 'subaction': 'check'}
+        for password in ('', 'synthetic'):
+            def run(args, input, stdout, **kwargs):
+                self.assertEqual(input, b'synthetic\n' if password else b'')
+                self.assertIn('-S' if password else '-n', args)
+                self.assertIn('-k', args)
+                self.assertEqual(json.loads(stdout.recv(16384)), payload)
+                stdout.sendall(b'{"ok":true}\n')
+                return SimpleNamespace(returncode=0)
+            stream = io.BytesIO(json.dumps([password, payload]).encode())
+            with patch.object(settings_admin.os, 'geteuid', return_value=1001), \
+                 patch.object(sys, 'stdin', SimpleNamespace(buffer=stream)), \
+                 patch.object(settings_admin.subprocess, 'run', side_effect=run):
+                self.assertTrue(settings_admin.broker()['ok'])
+
+    def test_remote_health_requires_all_units(self):
+        remote = load_script('health_check', 'product/code-swarm-remote-helper')
+        for lines in ([b'active'], [b'active'] * 3 + [b'inactive'], [b'active'] * 4):
+            response = SimpleNamespace(returncode=0, stdout=b'\n'.join(lines))
+            with patch.object(remote.subprocess, 'run', return_value=response):
+                self.assertEqual(remote.services_active(), lines == [b'active'] * 4)
+
+    def test_unmanaged_display_is_refused(self):
+        for display in (':1', ':20', ':0', 'localhost:0.0'):
+            with patch.dict(os.environ, {'DISPLAY': display}, clear=True), self.assertRaises(ValueError):
+                mcp_mod.target_display()
+
+    def test_failed_reinstall_preserves_current_tool_and_blocks_unapproved_redirect(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dest = root / 'usr/local/bin'
+            dest.mkdir(parents=True)
+            old = root / 'opt/code-swarm/tools/codex-1'
+            old.mkdir(parents=True)
+            (old / 'codex').write_text('previous')
+            (dest / 'codex').symlink_to(old / 'codex')
+            archive = root / 'wrong.tar'
+            with tarfile.open(archive, 'w'):
+                pass
+            with self.assertRaises(ValueError):
+                update_tools.apply_tool_update('codex', '1', update_tools.sha256_file(archive),
+                                               archive_path=archive, root=root)
+            self.assertEqual((dest / 'codex').read_text(), 'previous')
+            with self.assertRaises(ValueError):
+                update_tools.ApprovedRedirect().redirect_request(None, None, 302, '', {}, 'https://example.org/')
+
+    def test_config_updates_preserve_local_substitutions_and_deletions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            base, new, target = [root / name for name in ('base', 'new', 'target')]
+            for path in (base, new, target):
+                path.mkdir()
+            for name in ('replaced', 'deleted'):
+                (base / name).write_text('old')
+                (new / name).write_text('new')
+            (target / 'replaced').symlink_to(base / 'replaced')
+            plan = cfg_update.plan_update(base, new, target)
+            self.assertEqual(plan['kept_local'], ['deleted', 'replaced'])
+            self.assertEqual(plan['apply'], [])
+
+    def test_disabled_workflow_persists_across_desktop_save(self):
+        workflow = load_script('workflow_pref', 'product/code-swarm-workflow')
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {'XDG_CONFIG_HOME': tmp}):
+            settings_mod.save_workflow('t3', ['claude'])
+            workflow.set_default('terminal')
+            self.assertEqual(settings_mod.read_workflow()['disabled_tools'], ['claude'])
+            self.assertFalse(workflow.available('claude'))
 
 
 if __name__ == '__main__':

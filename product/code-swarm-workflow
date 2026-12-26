@@ -23,10 +23,22 @@ AVAILABILITY = {'chatgpt': 'chatgpt', 't3': 't3', 'codex': 'codex', 'claude': 'c
 
 
 def available(name):
+    if name in disabled_tools():
+        return False
     binary = AVAILABILITY.get(name)
     return True if binary is None else bool(shutil.which(binary))
+
+
 def preference_path():
     return Path(os.environ.get('XDG_CONFIG_HOME', str(Path.home() / '.config'))) / 'code-swarm/workflow.json'
+
+
+def disabled_tools():
+    try:
+        disabled = json.loads(preference_path().read_text()).get('disabled_tools', [])
+        return sorted(set(disabled) & set(AVAILABILITY)) if isinstance(disabled, list) else []
+    except (OSError, ValueError, TypeError, AttributeError):
+        return []
 
 
 def get_default():
@@ -39,9 +51,11 @@ def get_default():
         pass
     try:
         name = json.loads(preference_path().read_text())['startup']
-        return name if name in TOOLS else fallback
+        if name in TOOLS:
+            fallback = name
     except (OSError, ValueError, KeyError, TypeError):
-        return fallback
+        pass
+    return 'none' if fallback in disabled_tools() else fallback
 
 
 def set_default(name):
@@ -53,7 +67,7 @@ def set_default(name):
     fd, temporary = tempfile.mkstemp(dir=path.parent, prefix='.workflow-')
     try:
         with os.fdopen(fd, 'w') as stream:
-            json.dump({'startup': name}, stream)
+            json.dump({'startup': name, 'disabled_tools': disabled_tools()}, stream)
             stream.write('\n')
         os.replace(temporary, path)
     finally:

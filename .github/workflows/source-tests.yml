@@ -18,7 +18,12 @@ jobs:
       - name: Frontend tests
         run: node tests/test_fleet.js && node tests/test_fleet_ui.js && node tests/test_desktop.mjs
       - name: Diff whitespace check
-        run: git diff --check
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            git diff --check HEAD^1 HEAD
+          else
+            git diff-tree --check --root -r HEAD
+          fi
       - name: Source audit
         run: python3 builder/audit-source.py
       - name: Reachable history audit

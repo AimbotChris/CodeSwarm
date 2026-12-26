@@ -17,8 +17,10 @@ panel=''
 nm_applet=''
 polkit=''
 cleanup() {
- systemctl --user stop codex-desktop.service code-swarm-t3.service 2>/dev/null || true
- systemctl --user stop code-swarm-vnc.service code-swarm-status.service code-swarm-fleet.service code-swarm-settings.service 2>/dev/null || true
+ systemctl --user stop codex-desktop.service code-swarm-vnc.service code-swarm-status.service code-swarm-fleet.service 2>/dev/null || true
+ if [ ! -f /etc/code-swarm/agent-mode ]; then
+  systemctl --user stop code-swarm-t3.service code-swarm-settings.service 2>/dev/null || true
+ fi
  for pid in "$panel" "$nm_applet" "$polkit"; do
   [ -n "$pid" ] && kill "$pid" 2>/dev/null || true
  done

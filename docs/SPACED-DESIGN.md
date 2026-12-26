@@ -15,6 +15,10 @@
   - `code-swarm-space run --label <name> -- <cmd...>` allocates a fresh space, exports `DISPLAY`, `XAUTHORITY`, and `CODE_SWARM_SPACE_ID` (allocating a new nested display even if called from inside an existing space), and tears down the display on process exit.
   - Headless subcommands invoked with `env -u DISPLAY` remain headless.
   - `code-swarm-spaced` automatically reaps spaces whose owning `owner_pid` or `Xvfb` process has exited.
-- **Desktop MCP tools (`code-swarm-desktop-mcp`):** stdio JSON-RPC 2.0 server exposing `screen_info`, `screenshot`, `click`, `type`, `key`, and two-step `drag` (for Openbox compatibility), refusing physical `:0` by default.
-- **VNC watch/takeover:** On demand, `watch` spawns a loopback-only `x0tigervncserver` on `127.0.0.1:<5900+display_num>` (`-ViewOnly` by default unless `takeover=true`), exposed only through the owner-authenticated Settings/noVNC stack.
+- **Desktop MCP tools (`code-swarm-desktop-mcp`):** stdio JSON-RPC 2.0 server exposing `screen_info`, `screenshot`, `click`, `type`, `key`, and two-step `drag` (for Openbox compatibility), checking the live space ID, virtual display and owner-only Xauthority before every action.
+- **VNC watch/takeover** uses a loopback-only TigerVNC listener. Watch
+  disables pointer and keyboard input. The CLI prints the owner-only password
+  file path for a local viewer. Use the viewer’s password-file option. Each
+  new listener gets a fresh credential, removed when the space closes.
+
 - **Update guardrail:** `code-swarm-update-helper install` checks active virtual screens before applying package updates so running agent browsers are not silently killed.

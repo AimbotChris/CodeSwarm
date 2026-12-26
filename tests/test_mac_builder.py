@@ -118,7 +118,7 @@ class FirstbootTests(unittest.TestCase):
         self.assertFalse(f.secure_key(self.key.parent,self.key))
     def test_service_bounded_and_no_secret_logs(self):
         service=(ROOT/'builder/configure-firstboot.py').read_text()
-        for text in ['TimeoutStartSec=360','StandardOutput=null','StandardError=null','admin-provisioned','ConditionPathExists=!/run/live/medium']:
+        for text in ['TimeoutStartSec=600','StandardOutput=null','StandardError=null','admin-provisioned','ConditionPathExists=!/run/live/medium']:
             self.assertIn(text,service)
 
 if __name__ == '__main__':unittest.main()

@@ -2,7 +2,7 @@
 """Narrow privileged bridge for CodeSwarm Settings web UI.
 
 Invoked via `sudo -S -k` (workstation mode) or `sudo -n` (Agent Mode passwordless sudo).
-Reads a single JSON command on stdin and dispatches only to closed local helpers.
+Reads a single JSON command on a private socket and dispatches only to closed local helpers.
 """
 import json
 import os
@@ -10,6 +10,7 @@ from pathlib import Path
 import pwd
 import re
 import subprocess
+import socket
 import sys
 
 
@@ -34,7 +35,7 @@ def dispatch(payload, account):
             raise ValueError('mode must be enable or disable.')
         env = dict(os.environ, SUDO_UID=str(account.pw_uid))
         r = subprocess.run(['/usr/local/libexec/code-swarm-agent-mode-helper', mode],
-                           env=env, capture_output=True, text=True, timeout=60)
+                           env=env, capture_output=True, text=True, timeout=125)
         if r.returncode != 0:
             raise RuntimeError(r.stdout.strip() or r.stderr.strip() or 'Agent Mode update failed.')
         return json.loads(r.stdout)
@@ -88,15 +89,58 @@ def dispatch(payload, account):
     raise ValueError('Unknown admin action: ' + str(action))
 
 
+def broker():
+    """Socket-activated as the owner. Keep PAM input separate from the JSON command."""
+    if os.geteuid() < 1000:
+        raise ValueError('An ordinary administrator account is required.')
+    raw = sys.stdin.buffer.read(16385)
+    if len(raw) > 16384:
+        raise ValueError('Admin payload too large.')
+    request = json.loads(raw)
+    if not isinstance(request, list) or len(request) != 2:
+        raise ValueError('Invalid admin request.')
+    password, payload = request
+    if (not isinstance(password, str) or len(password.encode()) > 512
+            or any(c in password for c in '\r\n\x00') or not isinstance(payload, dict)):
+        raise ValueError('Invalid admin request.')
+    cmd = ['/usr/bin/sudo', '-k', *(['-S', '-p', ''] if password else ['-n']),
+           '/usr/local/libexec/code-swarm-settings-admin']
+    # sudo preserves standard descriptors. fd 0 is exclusively for PAM, and
+    # fd 1 is a full-duplex local socket (no secret in argv or environment).
+    parent, child = socket.socketpair()
+    with parent, child:
+        parent.sendall(json.dumps(payload).encode())
+        parent.shutdown(socket.SHUT_WR)
+        result = subprocess.run(cmd, input=(password + '\n').encode() if password else b'',
+                                stdout=child, stderr=subprocess.PIPE, timeout=615)
+        child.close()
+        if result.returncode:
+            try:
+                error = json.loads(result.stderr)['error']
+            except (ValueError, KeyError, TypeError):
+                error = 'Administrator authorization failed. Check the local password and sudo policy.'
+            raise RuntimeError(error)
+        with parent.makefile('rb') as response:
+            return json.loads(response.readline(65537))
+
+
 def main():
+    if sys.argv[1:] == ['--broker']:
+        try:
+            print(json.dumps({'result': broker()}))
+        except (ValueError, TypeError, RuntimeError, OSError, subprocess.SubprocessError) as exc:
+            print(json.dumps({'error': str(exc)}))
+        return
     if os.geteuid() != 0 or len(sys.argv) != 1:
         raise SystemExit('Root admin bridge only.')
     account = caller_account()
-    raw = sys.stdin.read(16385)
+    with socket.fromfd(1, socket.AF_UNIX, socket.SOCK_STREAM) as channel:
+        channel.settimeout(10)
+        with channel.makefile('rb') as stream:
+            raw = stream.read(16385)
     if len(raw) > 16384:
         raise ValueError('Admin payload too large.')
-    result = dispatch(json.loads(raw), account)
-    print(json.dumps(result))
+    print(json.dumps(dispatch(json.loads(raw), account)))
 
 
 if __name__ == '__main__':

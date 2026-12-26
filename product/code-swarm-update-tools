@@ -50,6 +50,12 @@ def validate_download_url(url):
     return url
 
 
+class ApprovedRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        validate_download_url(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def safe_extract(archive, destination):
     with tarfile.open(archive) as tar:
         members = tar.getmembers()
@@ -110,43 +116,48 @@ def apply_tool_update(tool, version, expected_sha256, url=None, archive_path=Non
                 raise ValueError('Provide --url or --archive.')
             validate_download_url(url)
             downloaded = tmp_dir / 'archive.tar.gz'
-            subprocess.run(['curl', '--proto', '=https', '--proto-redir', '=https',
-                            '--tlsv1.2', '-fL', '--retry', '3', url, '-o', str(downloaded)], check=True)
+            opener = urllib.request.build_opener(ApprovedRedirect())
+            with opener.open(url, timeout=60) as response, downloaded.open('xb') as stream:
+                shutil.copyfileobj(response, stream)
         actual = sha256_file(downloaded)
         if actual != expected:
             raise ValueError(f'SHA-256 mismatch for {tool} {version}: got {actual}')
 
-        stage_dest = root / 'opt/code-swarm/tools' / f'{tool}-{version}'
-        if stage_dest.exists():
-            shutil.rmtree(stage_dest)
-        safe_extract(downloaded, stage_dest)
+        # Keep the current version usable until an entire verified tree is ready,
+        # including on a same-version reinstall.
+        versions = root / 'opt/code-swarm/tools'
+        versions.mkdir(parents=True, exist_ok=True)
+        stage_dest = Path(tempfile.mkdtemp(prefix=f'{tool}-{version}-', dir=versions))
+        try:
+            safe_extract(downloaded, stage_dest)
 
-        rel_member = member or DEFAULT_MEMBERS.get(tool)
-        if not rel_member:
-            # Find executable matching tool name inside extracted directory (e.g. t3-<ver>-linux-x64/t3).
-            matches = [p.relative_to(stage_dest) for p in stage_dest.rglob(tool) if p.is_file()]
-            if len(matches) != 1:
-                shutil.rmtree(stage_dest, ignore_errors=True)
-                raise ValueError('Could not uniquely locate executable; pass --member.')
-            rel_member = str(matches[0])
-        rel = Path(rel_member)
-        if rel.is_absolute() or '..' in rel.parts:
-            shutil.rmtree(stage_dest, ignore_errors=True)
-            raise ValueError('Unsafe executable member path.')
-        exe = stage_dest / rel
-        if not exe.is_file():
-            shutil.rmtree(stage_dest, ignore_errors=True)
-            raise ValueError('Executable missing inside archive: ' + rel_member)
-        exe.chmod(0o755)
+            rel_member = member or DEFAULT_MEMBERS.get(tool)
+            if not rel_member:
+                # Find executable matching tool name inside extracted directory (e.g. t3-<ver>-linux-x64/t3).
+                matches = [p.relative_to(stage_dest) for p in stage_dest.rglob(tool) if p.is_file()]
+                if len(matches) != 1:
+                    raise ValueError('Could not uniquely locate executable; pass --member.')
+                rel_member = str(matches[0])
+            rel = Path(rel_member)
+            if rel.is_absolute() or '..' in rel.parts:
+                raise ValueError('Unsafe executable member path.')
+            exe = stage_dest / rel
+            if not exe.is_file():
+                raise ValueError('Executable missing inside archive: ' + rel_member)
+            exe.chmod(0o755)
+            stage_dest.chmod(0o755)
 
-        bin_dir = root / 'usr/local/bin'
-        bin_dir.mkdir(parents=True, exist_ok=True)
-        link = bin_dir / tool
-        tmp_link = bin_dir / f'.{tool}.new'
-        tmp_link.unlink(missing_ok=True)
-        target_str = '/' + str(exe.relative_to(root)) if root == Path('/') else str(exe)
-        tmp_link.symlink_to(target_str)
-        os.replace(tmp_link, link)
+            bin_dir = root / 'usr/local/bin'
+            bin_dir.mkdir(parents=True, exist_ok=True)
+            link = bin_dir / tool
+            tmp_link = bin_dir / ('.' + stage_dest.name + '.new')
+            target_str = '/' + str(exe.relative_to(root)) if root == Path('/') else str(exe)
+            tmp_link.symlink_to(target_str)
+            os.replace(tmp_link, link)
+
+        except BaseException:
+            shutil.rmtree(stage_dest, ignore_errors=True)
+            raise
 
         # Record in history.jsonl if writable.
         hist = root / 'var/lib/code-swarm/history.jsonl'

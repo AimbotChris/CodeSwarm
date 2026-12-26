@@ -20,7 +20,7 @@ ConditionPathExists=!/run/live/medium
 [Service]
 Type=oneshot
 ExecStart=/usr/local/libexec/code-swarm-firstboot
-TimeoutStartSec=360
+TimeoutStartSec=600
 UMask=0077
 StandardOutput=null
 StandardError=null

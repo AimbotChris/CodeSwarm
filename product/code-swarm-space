@@ -129,6 +129,7 @@ def main():
         else:
             mode = 'takeover' if not space.get('vnc_view_only') else 'read-only'
             print(f'{space["id"]}  127.0.0.1:{space["vnc_port"]} ({mode})')
+            print('VNC password file: ' + space['vnc_password_file'])
     elif args.action == 'run':
         cmd = list(args.cmd)
         if cmd and cmd[0] == '--':

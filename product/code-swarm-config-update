@@ -12,6 +12,7 @@ import shutil
 import sys
 import tarfile
 import time
+import tempfile
 
 
 def sha256_file(path):
@@ -43,7 +44,18 @@ def plan_update(base_dir, new_dir, target_dir):
         new_hash = sha256_file(new_path)
         base_hash = sha256_file(base_files[rel]) if rel in base_files else None
         target_path = target_root / rel
-        target_hash = sha256_file(target_path) if target_path.is_file() and not target_path.is_symlink() else None
+        current = target_root
+        for part in Path(rel).parts:
+            current = current / part
+            if current.is_symlink() or (current.exists() and (
+                    not current.is_file() if current == target_path else not current.is_dir())):
+                break
+        else:
+            current = None
+        if current is not None or (base_hash is not None and not target_path.exists()):
+            plan['kept_local'].append(rel)
+            continue
+        target_hash = sha256_file(target_path) if target_path.is_file() else None
 
         if base_hash == new_hash:
             plan['unchanged'].append(rel)
@@ -93,9 +105,10 @@ def apply_update(base_dir, new_dir, target_dir, backup_dir, history_path=None, s
         src = new_root / rel
         dst = target_root / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
-        tmp = dst.with_name(dst.name + '.cs-new')
-        shutil.copy2(src, tmp)
-        os.replace(tmp, dst)
+        with tempfile.TemporaryDirectory(dir=dst.parent) as staging:
+            tmp = Path(staging) / 'replacement'
+            shutil.copy2(src, tmp)
+            os.replace(tmp, dst)
         applied.append(rel)
         state_file.parent.mkdir(parents=True, exist_ok=True)
         state_file.write_text(json.dumps({'applied': applied, 'pending': [r for r in pending if r not in applied]}), encoding='utf-8')
